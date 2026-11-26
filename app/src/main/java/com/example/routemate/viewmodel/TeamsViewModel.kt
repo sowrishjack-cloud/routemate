@@ -17,6 +17,7 @@ data class TeamsUiState(
     val isCreatingTeam: Boolean = false,
     val errorMessage: String? = null,
     val joiningTeamId: String? = null,
+    val requestedTeamIds: Set<String> = emptySet(),
     val actionMessage: String? = null
 )
 
@@ -38,9 +39,12 @@ class TeamsViewModel(
             val result = repository.getTeams()
             result.fold(
                 onSuccess = { teamList ->
+                    val uniqueTeams = teamList.distinctBy {
+                        it.name?.trim()?.lowercase() ?: "${it.id}"
+                    }
                     _uiState.update {
                         it.copy(
-                            teams = teamList,
+                            teams = uniqueTeams,
                             isLoading = false,
                             errorMessage = null
                         )
@@ -68,7 +72,8 @@ class TeamsViewModel(
                     _uiState.update {
                         it.copy(
                             joiningTeamId = null,
-                            actionMessage = if (res.alreadyMember == true) "You are already a member of this team!" else "Successfully joined team! Seats updated."
+                            requestedTeamIds = it.requestedTeamIds + teamId,
+                            actionMessage = if (res.alreadyMember == true) "You are already a member of this team!" else "Join request sent!"
                         )
                     }
                     loadTeams() // Refresh updated member count from server
@@ -98,8 +103,8 @@ class TeamsViewModel(
         budget: Int = 2500,
         target: Int = 6,
         level: String = "All levels",
-        distance: String = "160 km",
-        duration: String = "3.5 hrs",
+        distance: String = "",
+        duration: String = "",
         meetingPoint: String = "",
         description: String = "",
         onSuccess: () -> Unit = {}
@@ -126,7 +131,7 @@ class TeamsViewModel(
                     _uiState.update {
                         it.copy(
                             isCreatingTeam = false,
-                            actionMessage = "Team '${createdTeam.name}' created & saved to MySQL!"
+                            actionMessage = "Team '${createdTeam.name}' published successfully!"
                         )
                     }
                     loadTeams()
@@ -136,7 +141,7 @@ class TeamsViewModel(
                     _uiState.update {
                         it.copy(
                             isCreatingTeam = false,
-                            errorMessage = error.localizedMessage ?: "Failed to save team to MySQL"
+                            errorMessage = error.localizedMessage ?: "Failed to publish team"
                         )
                     }
                 }

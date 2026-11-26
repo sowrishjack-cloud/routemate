@@ -53,10 +53,15 @@ class HomeRepository {
 
                 val nearbyRiders = feed.nearbyRiders.map { n ->
                     NearbyRiderItem(
+                        id = n.id.toString(),
                         name = n.safeName,
                         experience = n.safeExperience,
-                        destination = n.safeDestination,
+                        destination = n.destination?.takeIf { it.isNotBlank() },
                         avatarRes = mapAvatarImage(n.avatarRes),
+                        avatarUrl = n.avatarUrl ?: n.avatarRes,
+                        motorcycleModel = n.motorcycleModel?.takeIf { it.isNotBlank() },
+                        location = n.location?.takeIf { it.isNotBlank() },
+                        connectionStatus = n.connectionStatus ?: "none",
                         tripId = (n.tripId ?: 0).toString(),
                         dates = n.safeDates,
                         distance = n.safeDistance,
@@ -65,7 +70,8 @@ class HomeRepository {
                         startingPoint = n.startingPoint ?: "Start",
                         meetingPoint = n.meetingPoint ?: "Meeting Point",
                         riderCount = n.riderCount ?: "1 rider",
-                        title = n.title ?: "Ride"
+                        title = n.title ?: "Ride",
+                        isVerified = n.isVerified ?: false
                     )
                 }
 

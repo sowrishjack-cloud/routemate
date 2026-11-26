@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.routemate.components.ServerConfigDialog
 import com.example.routemate.data.remote.ApiConstants
+import com.example.routemate.data.remote.DynamicRoutingEngine
 import com.example.routemate.data.remote.SessionManager
 import com.example.routemate.viewmodel.HomeViewModel
 import com.example.routemate.viewmodel.RideRequestViewModel
@@ -45,13 +47,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.routemate.R
+import com.example.routemate.components.DestinationImageHelper
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class PopularDestination(
     val name: String,
@@ -84,19 +90,25 @@ data class RecommendedRide(
 )
 
 data class NearbyRiderItem(
+    val id: String = "0",
     val name: String,
     val experience: String,
-    val destination: String,
-    val avatarRes: Int,
+    val destination: String? = null,
+    val avatarRes: Int = R.drawable.ic_avatar_1,
+    val avatarUrl: String? = null,
+    val motorcycleModel: String? = null,
+    val location: String? = null,
+    val connectionStatus: String = "none",
     val tripId: String = "1",
-    val dates: String = "Nov 8-9",
-    val distance: String = "160 km",
-    val duration: String = "3.5 hrs",
+    val dates: String = "Upcoming",
+    val distance: String = "100 km",
+    val duration: String = "2 hrs",
     val budget: Int = 2500,
-    val startingPoint: String = "Chennai",
+    val startingPoint: String = "Start",
     val meetingPoint: String = "",
-    val riderCount: String = "4 / 6 riders",
-    val title: String = "Rider Journey"
+    val riderCount: String = "1 rider",
+    val title: String = "Rider Journey",
+    val isVerified: Boolean = false
 )
 
 private data class BannerSlide(
@@ -118,6 +130,7 @@ fun HomeScreen(
     onOpenAiPlanner: () -> Unit = {},
     onOpenAiSavedPlans: () -> Unit = {},
     onOpenDiscoverDestinations: (String?) -> Unit = {},
+    onStartFullNavigation: (tripId: Int, startCity: String, destCity: String, meetingCity: String) -> Unit = { _, _, _, _ -> },
     homeViewModel: HomeViewModel = viewModel()
 ) {
     val homeUiState by homeViewModel.uiState.collectAsState()
@@ -138,25 +151,29 @@ fun HomeScreen(
     }
 
     val recommendedRides = if (homeUiState.recommendedRides.isNotEmpty()) {
-        homeUiState.recommendedRides
+        homeUiState.recommendedRides.distinctBy {
+            val dest = it.destination.lowercase().trim()
+            val start = it.startingPoint.lowercase().trim()
+            val route = it.route.lowercase().trim()
+            if (dest.isNotBlank()) "$start->$dest" else route
+        }
     } else {
         listOf(
-            RecommendedRide("Chennai → Pondicherry", "Nov 8 - 9, 2025", "160 km", 2500, "4 / 6 riders"),
-            RecommendedRide("Bengaluru → Coorg", "Nov 14 - 16, 2025", "260 km", 3800, "3 / 5 riders"),
-            RecommendedRide("Coimbatore → Ooty", "Nov 20 - 22, 2025", "85 km", 4500, "5 / 6 riders")
+            RecommendedRide("Coimbatore → Ooty", "Nov 20 - 22, 2026", "85 km", 4500, "5 / 6 riders", tripId = "3", destination = "Ooty", startingPoint = "Coimbatore", duration = "3 hrs"),
+            RecommendedRide("Mysuru → Coorg", "Dec 12 - 14, 2026", "120 km", 3500, "4 / 6 riders", tripId = "6", destination = "Coorg", startingPoint = "Mysuru", duration = "3 hrs"),
+            RecommendedRide("Madurai → Kodaikanal", "Dec 22 - 24, 2026", "120 km", 4000, "3 / 5 riders", tripId = "10", destination = "Kodaikanal", startingPoint = "Madurai", duration = "3.5 hrs"),
+            RecommendedRide("Chennai → Pondicherry", "Dec 15 - 16, 2026", "160 km", 2500, "4 / 6 riders", tripId = "1", destination = "Pondicherry", startingPoint = "Chennai", duration = "3.5 hrs"),
+            RecommendedRide("Hassan → Chikmagalur", "Dec 6 - 8, 2026", "80 km", 3800, "3 / 6 riders", tripId = "15", destination = "Chikmagalur", startingPoint = "Hassan", duration = "2 hrs")
         )
     }
 
-    val nearbyRiders = if (homeUiState.nearbyRiders.isNotEmpty()) {
-        homeUiState.nearbyRiders
-    } else {
-        listOf(
-            NearbyRiderItem("Arjun", "Experienced", "Pondicherry", R.drawable.ic_avatar_1),
-            NearbyRiderItem("Meera", "Intermediate", "Yelagiri", R.drawable.ic_avatar_2),
-            NearbyRiderItem("Karthik", "Experienced", "Ooty", R.drawable.ic_avatar_3),
-            NearbyRiderItem("Priya", "Beginner", "Chennai", R.drawable.ic_avatar_4)
-        )
+    LaunchedEffect(isTabActive) {
+        if (isTabActive) {
+            homeViewModel.loadHomeFeed()
+        }
     }
+
+    val nearbyRiders = homeUiState.nearbyRiders.distinctBy { it.id.ifBlank { it.name.lowercase().trim() } }
 
     val screenBg = if (AppSettingsState.isDarkMode) DarkBackground else IceBlue
 
@@ -174,7 +191,8 @@ fun HomeScreen(
             onOpenEmergencySos = onOpenEmergencySos,
             onOpenIncomingRequests = onOpenIncomingRequests,
             onOpenAiAssistant = onOpenAiAssistant,
-            onOpenAiPlanner = onOpenAiPlanner
+            onOpenAiPlanner = onOpenAiPlanner,
+            onStartFullNavigation = onStartFullNavigation
         )
 
         // Test Notification Live Banner if triggered
@@ -246,15 +264,11 @@ fun HomeScreen(
         // 2. Large Automatic Sliding Hero Banner (5 Story-driven Slides)
         HeroBanner(onNavigateToTab = onNavigateToTab, isTabActive = isTabActive)
 
-        // 2.5 AI Motorcycle Travel Assistant Banner
-        AiAssistantBannerCard(
-            onOpenAiAssistant = onOpenAiAssistant,
-            onOpenAiPlanner = onOpenAiPlanner,
-            onOpenAiSavedPlans = onOpenAiSavedPlans
+        // 3. Quick Action Cards (Includes Compact Plan Trip Shortcut)
+        QuickActionSection(
+            onNavigateToTab = onNavigateToTab,
+            onOpenAiPlanner = onOpenAiPlanner
         )
-
-        // 3. Quick Action Cards
-        QuickActionSection(onNavigateToTab = onNavigateToTab)
 
         // 4. Popular Destinations Section
         PopularDestinationsSection(
@@ -273,7 +287,23 @@ fun HomeScreen(
         BudgetFeatureCard(onNavigateToTab = onNavigateToTab)
 
         // 7. Nearby Riders Section
-        NearbyRidersSection(riders = nearbyRiders, onNavigateToTab = onNavigateToTab)
+        NearbyRidersSection(
+            riders = nearbyRiders,
+            onConnect = { rider ->
+                homeViewModel.sendConnectionRequest(
+                    rider = rider,
+                    onSuccess = {
+                        AppSettingsState.activeTestNotification = "Invitation sent to ${rider.name}!"
+                    },
+                    onError = { errMsg ->
+                        AppSettingsState.activeTestNotification = errMsg
+                    }
+                )
+            },
+            onRefresh = { homeViewModel.loadHomeFeed() },
+            onNavigateToTab = onNavigateToTab,
+            onOpenIncomingRequests = onOpenIncomingRequests
+        )
 
         Spacer(Modifier.height(10.dp))
     }
@@ -310,7 +340,8 @@ private fun TopHeader(
     onOpenEmergencySos: () -> Unit = {},
     onOpenIncomingRequests: () -> Unit = {},
     onOpenAiAssistant: () -> Unit = {},
-    onOpenAiPlanner: () -> Unit = {}
+    onOpenAiPlanner: () -> Unit = {},
+    onStartFullNavigation: (tripId: Int, startCity: String, destCity: String, meetingCity: String) -> Unit = { _, _, _, _ -> }
 ) {
     val context = LocalContext.current
     val sessionManager = remember { SessionManager.getInstance(context) }
@@ -515,7 +546,7 @@ private fun TopHeader(
 
                                     Button(
                                         onClick = {
-                                            AppSettingsState.activeTestNotification = "⚡ Arjun accepted your Pondicherry ride! Meetup at ECR toll at 6:00 AM."
+                                            AppSettingsState.activeTestNotification = "⚡ Arjun accepted your Pondicherry ride! Dynamic joining point along shared route."
                                         },
                                         modifier = Modifier.fillMaxWidth().height(36.dp),
                                         colors = ButtonDefaults.buttonColors(
@@ -786,13 +817,13 @@ private fun TopHeader(
                                         }
                                         Column {
                                             Text(
-                                                if (isLoggedIn) (sessionManager.getUserName() ?: "Arjun Kumar") else "Guest Rider",
+                                                if (isLoggedIn) (sessionManager.getUserName() ?: "Rider") else "Guest Rider",
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 14.sp,
                                                 color = titleColor
                                             )
                                             Text(
-                                                if (isLoggedIn) (sessionManager.getUserEmail() ?: "arjun@routemate.dev") else "Not signed in",
+                                                if (isLoggedIn) (sessionManager.getUserEmail() ?: "") else "Not signed in",
                                                 fontSize = 11.sp,
                                                 color = subtextColor
                                             )
@@ -922,32 +953,6 @@ private fun TopHeader(
                 }
             )
         }
-        "navigation" -> {
-            AlertDialog(
-                onDismissRequest = { activeDialog = null },
-                containerColor = dialogBg,
-                title = { Text("Active GPS Navigation", fontWeight = FontWeight.Bold, color = titleColor) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Route: Bengaluru → Coorg", color = titleColor)
-                        Text("Next Turn: Merge onto NH 48 in 1.5 km", color = titleColor)
-                        Text("Remaining Distance: 260 km", color = titleColor)
-                        Text("Estimated Arrival: 4.5 hours", color = titleColor)
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = { activeDialog = null },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isDark) Cyan else OceanBlue,
-                            contentColor = if (isDark) DeepNavy else Color.White
-                        )
-                    ) {
-                        Text("Exit Navigation", fontWeight = FontWeight.Bold)
-                    }
-                }
-            )
-        }
     }
 
     if (showLogoutConfirm) {
@@ -971,7 +976,7 @@ private fun TopHeader(
             },
             text = {
                 Text(
-                    "You will be logged out of your rider profile (${sessionManager.getUserEmail() ?: "arjun@routemate.dev"}). You can continue exploring in Guest Mode or sign back in anytime.",
+                    "You will be logged out of your rider profile (${sessionManager.getUserEmail() ?: sessionManager.getUserName() ?: "your account"}). You can continue exploring in Guest Mode or sign back in anytime.",
                     fontSize = 13.sp,
                     color = subtextColor
                 )
@@ -1068,22 +1073,12 @@ private fun TopHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(listOf(OceanBlue, Cyan))
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.TwoWheeler,
-                    contentDescription = "RouteMate Logo",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            Image(
+                painter = painterResource(id = R.drawable.app_logo),
+                contentDescription = "RouteMate Logo",
+                modifier = Modifier.size(44.dp),
+                contentScale = ContentScale.Fit
+            )
 
             Column {
                 Text(
@@ -1146,11 +1141,10 @@ private fun TopHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                HeaderActionIcon(Icons.Default.AutoAwesome, "AI Assistant") { onOpenAiAssistant() }
                 HeaderActionIcon(Icons.Default.Map, "Interactive Map") { onOpenAiPlanner() }
                 HeaderActionIcon(Icons.Default.Settings, "Settings") { activeDialog = "settings" }
                 HeaderActionIcon(Icons.Default.Notifications, "Notifications", badgeCount = reqState.pendingCount) { onOpenIncomingRequests() }
-                HeaderActionIcon(Icons.Default.Navigation, "Navigation") { activeDialog = "navigation" }
+                HeaderActionIcon(Icons.Default.AutoAwesome, "RouteMate AI Assistant") { onOpenAiAssistant() }
             }
         }
     }
@@ -1391,11 +1385,23 @@ private fun HeroBanner(
 }
 
 @Composable
-private fun QuickActionSection(onNavigateToTab: (String) -> Unit) {
+private fun QuickActionSection(
+    onNavigateToTab: (String) -> Unit,
+    onOpenAiPlanner: () -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        QuickCard(
+            title = "Plan Trip",
+            subtitle = "Route & fuel",
+            icon = Icons.Default.AltRoute,
+            route = "planner",
+            modifier = Modifier.weight(1f),
+            onNavigateToTab = { onOpenAiPlanner() }
+        )
+
         QuickCard(
             title = "Find Riders",
             subtitle = "Connect solo",
@@ -1410,15 +1416,6 @@ private fun QuickActionSection(onNavigateToTab: (String) -> Unit) {
             subtitle = "Vacant seats",
             icon = Icons.Default.Groups,
             route = "teams",
-            modifier = Modifier.weight(1f),
-            onNavigateToTab = onNavigateToTab
-        )
-
-        QuickCard(
-            title = "Learn & Ride",
-            subtitle = "Safety & tips",
-            icon = Icons.Default.Lightbulb,
-            route = "learn",
             modifier = Modifier.weight(1f),
             onNavigateToTab = onNavigateToTab
         )
@@ -1654,15 +1651,18 @@ private fun RecommendedRidesSection(
                     contentColor = if (isDark) DeepNavy else Color.White
                 ),
                 shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("+ Create Trip", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Default.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Create Trip", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 
         rides.forEach { ride ->
+            val destQuery = if (!ride.destination.isNullOrBlank()) ride.destination else (ride.route ?: "")
+            val imageRes = DestinationImageHelper.getDestinationImageRes(destQuery)
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -1672,58 +1672,102 @@ private fun RecommendedRidesSection(
                 border = if (isDark) BorderStroke(1.dp, DarkBorder) else null,
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            ride.route ?: "Scenic Route",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) DarkTextPrimary else DeepNavy
-                        )
-                        Text(
-                            "₹${ride.budget}",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (isDark) Cyan else OceanBlue
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "${ride.date ?: "Upcoming"} • ${ride.distance ?: "100 km"}",
-                            fontSize = 12.sp,
-                            color = if (isDark) DarkTextSecondary else Color.Gray
-                        )
-                        Text(
-                            ride.riders ?: "1 rider",
-                            fontSize = 12.sp,
-                            color = AccentGreen,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Button(
-                        onClick = { onNavigateToTab("teams") },
+                Column {
+                    // Scenic Destination Banner Header (Requirement 1 & 5)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(36.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isDark) OceanBlue else DeepNavy,
-                            contentColor = Color.White
-                        ),
-                        contentPadding = PaddingValues(0.dp)
+                            .height(125.dp)
+                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                     ) {
-                        Text("View Ride", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Image(
+                            painter = painterResource(id = imageRes),
+                            contentDescription = destQuery,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Gradient Overlay for text readability
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, Color(0xFF101D40).copy(alpha = 0.75f))
+                                    )
+                                )
+                        )
+                        // Destination Tag Badge
+                        val badgeText = if (!ride.destination.isNullOrBlank()) ride.destination else (ride.route.split("→").lastOrNull()?.trim() ?: "Scenic Ride")
+                        Surface(
+                            color = DeepNavy.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .align(Alignment.BottomStart)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                color = Cyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                ride.route ?: "Scenic Route",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) DarkTextPrimary else DeepNavy
+                            )
+                            Text(
+                                "₹${ride.budget}",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isDark) Cyan else OceanBlue
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "${ride.date ?: "Upcoming"} • ${ride.distance ?: "100 km"}",
+                                fontSize = 12.sp,
+                                color = if (isDark) DarkTextSecondary else Color.Gray
+                            )
+                            Text(
+                                ride.riders ?: "1 rider",
+                                fontSize = 12.sp,
+                                color = AccentGreen,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Button(
+                            onClick = { onNavigateToTab("teams") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isDark) OceanBlue else DeepNavy,
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("View Ride", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -1780,64 +1824,307 @@ private fun BudgetFeatureCard(onNavigateToTab: (String) -> Unit) {
 @Composable
 private fun NearbyRidersSection(
     riders: List<NearbyRiderItem>,
-    onNavigateToTab: (String) -> Unit
+    onConnect: (NearbyRiderItem) -> Unit,
+    onRefresh: () -> Unit,
+    onNavigateToTab: (String) -> Unit,
+    onOpenIncomingRequests: () -> Unit
 ) {
     val isDark = AppSettingsState.isDarkMode
+    val subtextColor = if (isDark) DarkTextSecondary else Color.Gray
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            "Nearby Riders",
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isDark) DarkTextPrimary else DeepNavy
-        )
-
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(riders) { rider ->
-                Card(
-                    modifier = Modifier.width(140.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isDark) DarkSurface else Color.White
-                    ),
-                    border = if (isDark) BorderStroke(1.dp, DarkBorder) else null,
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            Text(
+                "Nearby Riders",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isDark) DarkTextPrimary else DeepNavy
+            )
+
+            if (riders.isNotEmpty()) {
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.size(32.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh Nearby Riders",
+                        tint = if (isDark) Cyan else OceanBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        if (riders.isEmpty()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isDark) DarkSurface else Color.White
+                ),
+                border = if (isDark) BorderStroke(1.dp, DarkBorder) else BorderStroke(1.dp, Color(0xFFE2E8F0))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(if (isDark) Color(0xFF1E293B) else Color(0xFFEFF6FF)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = rider.avatarRes),
-                            contentDescription = rider.name ?: "Rider",
+                        Icon(
+                            imageVector = Icons.Default.Groups,
+                            contentDescription = "No Riders",
+                            tint = if (isDark) Cyan else OceanBlue,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "No Riders Nearby",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDark) DarkTextPrimary else DeepNavy
+                    )
+
+                    Text(
+                        text = "No available riders found right now. Check again later or invite your friends to join RouteMate.",
+                        fontSize = 12.sp,
+                        color = subtextColor,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+
+                    OutlinedButton(
+                        onClick = onRefresh,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (isDark) Cyan else OceanBlue),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh",
+                            tint = if (isDark) Cyan else OceanBlue,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Refresh",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isDark) Cyan else OceanBlue
+                        )
+                    }
+                }
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(riders, key = { it.id.ifBlank { it.name } }) { rider ->
+                    Card(
+                        modifier = Modifier.width(170.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isDark) DarkSurface else Color.White
+                        ),
+                        border = if (isDark) BorderStroke(1.dp, DarkBorder) else BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                        )
-
-                        Text(
-                            rider.name ?: "Rider",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = if (isDark) DarkTextPrimary else DeepNavy
-                        )
-
-                        Text(
-                            "${rider.destination ?: "Destination"}\n${rider.experience ?: "Experienced"}",
-                            fontSize = 10.sp,
-                            color = if (isDark) DarkTextSecondary else Color.Gray,
-                            maxLines = 2
-                        )
-
-                        OutlinedButton(
-                            onClick = { onNavigateToTab("match") },
-                            modifier = Modifier.height(30.dp),
-                            border = BorderStroke(1.dp, if (isDark) Cyan else DeepNavy),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Connect", fontSize = 10.sp, color = if (isDark) Cyan else DeepNavy)
+                            // Avatar
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color(0xFF1E293B) else Color(0xFFEDF6FF)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(id = rider.avatarRes),
+                                    contentDescription = rider.name,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+
+                            // Name & Verified Badge
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = rider.name,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = if (isDark) DarkTextPrimary else DeepNavy,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (rider.isVerified) {
+                                    Spacer(Modifier.width(3.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Verified,
+                                        contentDescription = "Verified",
+                                        tint = Color(0xFF10B981),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+
+                            // Experience Badge
+                            Surface(
+                                color = if (isDark) Color(0xFF1E293B) else Color(0xFFE0F2FE),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = rider.experience,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDark) Cyan else OceanBlue,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+
+                            // Motorcycle Model (if available)
+                            if (!rider.motorcycleModel.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.TwoWheeler,
+                                        contentDescription = null,
+                                        tint = if (isDark) Cyan else OceanBlue,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = rider.motorcycleModel,
+                                        fontSize = 10.sp,
+                                        color = subtextColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Location (if available)
+                            if (!rider.location.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocationOn,
+                                        contentDescription = null,
+                                        tint = Color(0xFFEF4444),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = rider.location,
+                                        fontSize = 10.sp,
+                                        color = subtextColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(4.dp))
+
+                            // Connect Button with real-time status
+                            when (rider.connectionStatus) {
+                                "accepted" -> {
+                                    Button(
+                                        onClick = {},
+                                        enabled = false,
+                                        colors = ButtonDefaults.buttonColors(
+                                            disabledContainerColor = Color(0xFF10B981).copy(alpha = 0.15f),
+                                            disabledContentColor = Color(0xFF10B981)
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth().height(32.dp),
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Connected", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                "pending" -> {
+                                    Button(
+                                        onClick = {},
+                                        enabled = false,
+                                        colors = ButtonDefaults.buttonColors(
+                                            disabledContainerColor = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0),
+                                            disabledContentColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth().height(32.dp),
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Request Sent", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                                "received" -> {
+                                    Button(
+                                        onClick = onOpenIncomingRequests,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFFF59E0B),
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth().height(32.dp),
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Text("Respond", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                else -> {
+                                    Button(
+                                        onClick = { onConnect(rider) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (isDark) Cyan else OceanBlue,
+                                            contentColor = if (isDark) DeepNavy else Color.White
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth().height(32.dp),
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Connect", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1855,15 +2142,27 @@ private fun CreateTripDialog(
 ) {
     var title by remember { mutableStateOf("") }
     var destination by remember { mutableStateOf("") }
-    var startingPoint by remember { mutableStateOf("Chennai") }
+    var startingPoint by remember { mutableStateOf("") }
     var dates by remember { mutableStateOf("") }
-    var distance by remember { mutableStateOf("160 km") }
-    var duration by remember { mutableStateOf("3.5 hrs") }
-    var budgetStr by remember { mutableStateOf("2500") }
-    var maxCapacityStr by remember { mutableStateOf("6") }
+    var distance by remember { mutableStateOf("") }
+    var duration by remember { mutableStateOf("") }
+    var budgetStr by remember { mutableStateOf("") }
+    var maxCapacityStr by remember { mutableStateOf("") }
     var level by remember { mutableStateOf("Any") }
     var description by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(startingPoint, destination) {
+        if (startingPoint.isNotBlank() && destination.isNotBlank()) {
+            try {
+                val route = DynamicRoutingEngine.fetchOsrmRoadRoute(startingPoint, destination)
+                if (route != null) {
+                    if (distance.isBlank()) distance = "${route.distanceKm.toInt()} km"
+                    if (duration.isBlank()) duration = route.durationFormatted
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
     val levels = listOf("Any", "Beginner", "Intermediate", "Experienced")
 
@@ -1928,7 +2227,7 @@ private fun CreateTripDialog(
                     value = startingPoint,
                     onValueChange = { startingPoint = it; validationError = null },
                     label = { Text("Starting Point *") },
-                    placeholder = { Text("e.g. Chennai (ECR Toll)") },
+                    placeholder = { Text("e.g. Chennai Central") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1950,6 +2249,7 @@ private fun CreateTripDialog(
                         value = budgetStr,
                         onValueChange = { budgetStr = it.filter { c -> c.isDigit() } },
                         label = { Text("Est. Budget (₹)") },
+                        placeholder = { Text("e.g. 2500") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -1958,6 +2258,7 @@ private fun CreateTripDialog(
                         value = maxCapacityStr,
                         onValueChange = { maxCapacityStr = it.filter { c -> c.isDigit() }.take(2) },
                         label = { Text("Max Riders") },
+                        placeholder = { Text("e.g. 6") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -1972,6 +2273,7 @@ private fun CreateTripDialog(
                         value = distance,
                         onValueChange = { distance = it },
                         label = { Text("Distance") },
+                        placeholder = { Text("e.g. 160 km") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -1979,6 +2281,7 @@ private fun CreateTripDialog(
                         value = duration,
                         onValueChange = { duration = it },
                         label = { Text("Duration") },
+                        placeholder = { Text("e.g. 3.5 hrs") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -1991,15 +2294,38 @@ private fun CreateTripDialog(
                     color = if (isDark) DarkTextPrimary else DeepNavy
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     levels.forEach { lvl ->
-                        FilterChip(
-                            selected = level == lvl,
+                        val isSelected = (level == lvl)
+                        Surface(
                             onClick = { level = lvl },
-                            label = { Text(lvl, fontSize = 11.sp) }
-                        )
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) (if (isDark) Cyan.copy(alpha = 0.25f) else OceanBlue.copy(alpha = 0.15f)) else (if (isDark) DarkSurfaceVariant else Color(0xFFF1F5F9)),
+                            border = BorderStroke(1.5.dp, if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkBorder else Color(0xFFCBD5E1)))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 80.dp)
+                                    .height(40.dp)
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = lvl,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkTextPrimary else DeepNavy),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -2034,7 +2360,9 @@ private fun CreateTripDialog(
                     }
                     val budget = budgetStr.toIntOrNull() ?: 2500
                     val maxCapacity = maxCapacityStr.toIntOrNull() ?: 6
-                    onSubmit(title, destination, startingPoint, dates, distance, duration, budget, maxCapacity, level, description)
+                    val finalDistance = distance.ifBlank { "Not calculated yet" }
+                    val finalDuration = duration.ifBlank { "Not calculated yet" }
+                    onSubmit(title, destination, startingPoint, dates, finalDistance, finalDuration, budget, maxCapacity, level, description)
                 },
                 enabled = !isLoading,
                 colors = ButtonDefaults.buttonColors(

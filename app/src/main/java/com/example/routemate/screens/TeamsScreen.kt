@@ -1,8 +1,14 @@
 package com.example.routemate.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.Geocoder
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,24 +23,37 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.routemate.components.TeamCard
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.models.Team
+import com.example.routemate.data.remote.DynamicRoutingEngine
 import com.example.routemate.ui.theme.*
 import com.example.routemate.viewmodel.TeamsViewModel
+import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeamsScreen(
     onSelectTeam: (Team) -> Unit,
@@ -49,14 +68,20 @@ fun TeamsScreen(
     var teamSelectorAction by remember { mutableStateOf("chat") } // "chat" or "budget"
     var showCreateTeamDialog by remember { mutableStateOf(false) }
 
-    Column(
+    PullToRefreshBox(
+        isRefreshing = uiState.isLoading,
+        onRefresh = { viewModel.loadTeams() },
         modifier = Modifier
             .fillMaxSize()
             .background(if (isDark) DarkBackground else IceBlue)
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -79,6 +104,25 @@ fun TeamsScreen(
 
             Spacer(Modifier.width(8.dp))
 
+            IconButton(
+                onClick = { viewModel.loadTeams() },
+                enabled = !uiState.isLoading
+            ) {
+                if (uiState.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = Cyan
+                    )
+                } else {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Refresh Teams",
+                        tint = if (isDark) Cyan else OceanBlue
+                    )
+                }
+            }
+
             Button(
                 onClick = { showCreateTeamDialog = true },
                 colors = ButtonDefaults.buttonColors(
@@ -91,15 +135,6 @@ fun TeamsScreen(
                 Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("+ Create Team", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-
-            if (uiState.isLoading) {
-                Spacer(Modifier.width(6.dp))
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = Cyan
-                )
             }
         }
 
@@ -258,13 +293,16 @@ fun TeamsScreen(
             }
         } else {
             uiState.teams.forEach { team ->
+                val currentUid = com.example.routemate.data.remote.SessionManager.getInstanceOrNull()?.getUserId() ?: -1
                 TeamCard(
                     team = team,
                     onViewDetails = { onSelectTeam(team) },
                     onJoinTeam = { t -> viewModel.joinTeam(t.id) },
                     onOpenChat = { t -> onOpenChat(t) },
                     onOpenBudget = { t -> onOpenBudget(t) },
-                    isJoinLoading = uiState.joiningTeamId == team.id
+                    isJoinLoading = uiState.joiningTeamId == team.id,
+                    isRequested = uiState.requestedTeamIds.contains(team.id),
+                    isOwnTeam = currentUid > 0 && team.leaderId == currentUid
                 )
             }
         }
@@ -276,6 +314,7 @@ fun TeamsScreen(
         )
 
         Spacer(Modifier.height(10.dp))
+        }
     }
 
     // Modal Team Selector Dialog if tool clicked from top with multiple teams
@@ -469,21 +508,84 @@ private fun CreateTeamDialog(
     onDismiss: () -> Unit,
     onSubmit: (name: String, destination: String, startPoint: String, dates: String, route: String, budget: Int, target: Int, level: String, distance: String, duration: String, meetingPoint: String, description: String) -> Unit
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val fusedClient = remember { LocationServices.getFusedLocationProviderClient(context) }
+
     var name by remember { mutableStateOf("") }
     var destination by remember { mutableStateOf("") }
-    var startingPoint by remember { mutableStateOf("Chennai") }
+    var startingPoint by remember { mutableStateOf("") }
     var dates by remember { mutableStateOf("") }
     var route by remember { mutableStateOf("") }
-    var budgetStr by remember { mutableStateOf("2500") }
-    var targetStr by remember { mutableStateOf("6") }
+    var budgetStr by remember { mutableStateOf("") }
+    var targetStr by remember { mutableStateOf("") }
     var level by remember { mutableStateOf("All levels") }
-    var distance by remember { mutableStateOf("160 km") }
-    var duration by remember { mutableStateOf("3.5 hrs") }
+    var distance by remember { mutableStateOf("") }
+    var duration by remember { mutableStateOf("") }
     var meetingPoint by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
+    var isDetectingLocation by remember { mutableStateOf(false) }
 
-    val levels = listOf("All levels", "Beginner", "Intermediate", "Experienced")
+    LaunchedEffect(startingPoint, destination) {
+        if (startingPoint.isNotBlank() && destination.isNotBlank()) {
+            try {
+                val routeData = DynamicRoutingEngine.fetchOsrmRoadRoute(startingPoint, destination)
+                if (routeData != null) {
+                    if (distance.isBlank()) distance = "${routeData.distanceKm.toInt()} km"
+                    if (duration.isBlank()) duration = routeData.durationFormatted
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    val fetchLocation = {
+        isDetectingLocation = true
+        try {
+            fusedClient.lastLocation.addOnSuccessListener { loc ->
+                if (loc != null) {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        try {
+                            val geocoder = Geocoder(context, Locale.getDefault())
+                            @Suppress("DEPRECATION")
+                            val addresses = geocoder.getFromLocation(loc.latitude, loc.longitude, 1)
+                            val addr = addresses?.firstOrNull()
+                            val placeName = addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea ?: String.format(Locale.US, "%.4f, %.4f", loc.latitude, loc.longitude)
+                            withContext(Dispatchers.Main) {
+                                startingPoint = placeName
+                                validationError = null
+                                isDetectingLocation = false
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                startingPoint = String.format(Locale.US, "%.4f, %.4f", loc.latitude, loc.longitude)
+                                validationError = null
+                                isDetectingLocation = false
+                            }
+                        }
+                    }
+                } else {
+                    isDetectingLocation = false
+                }
+            }.addOnFailureListener {
+                isDetectingLocation = false
+            }
+        } catch (e: SecurityException) {
+            isDetectingLocation = false
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            fetchLocation()
+        } else {
+            validationError = "Location permission is required to detect current location"
+        }
+    }
+
+    val levels = listOf("All levels", "Beginner", "Intermediate", "Advanced")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -506,11 +608,13 @@ private fun CreateTeamDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .imePadding()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    "Create a new team for group riding. You will be assigned as Team Leader and saved to MySQL.",
+                    "Create a new team for group riding. You will be assigned as Team Leader.",
                     fontSize = 12.sp,
                     color = if (isDark) DarkTextSecondary else Color.Gray
                 )
@@ -551,6 +655,39 @@ private fun CreateTeamDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                OutlinedButton(
+                    onClick = {
+                        val hasPerm = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasPerm) {
+                            fetchLocation()
+                        } else {
+                            permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (isDark) Cyan else OceanBlue
+                    )
+                ) {
+                    if (isDetectingLocation) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Cyan
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Detecting Current GPS Location...", fontSize = 12.sp)
+                    } else {
+                        Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("📍 Start from My Current Location", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
                 OutlinedTextField(
                     value = dates,
                     onValueChange = { dates = it; validationError = null },
@@ -562,8 +699,8 @@ private fun CreateTeamDialog(
 
                 OutlinedTextField(
                     value = route,
-                    onValueChange = { route = it },
-                    label = { Text("Route / Itinerary") },
+                    onValueChange = { route = it; validationError = null },
+                    label = { Text("Route / Itinerary *") },
                     placeholder = { Text("e.g. Chennai → Mahabalipuram → Pondy") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -575,16 +712,18 @@ private fun CreateTeamDialog(
                 ) {
                     OutlinedTextField(
                         value = budgetStr,
-                        onValueChange = { budgetStr = it.filter { c -> c.isDigit() } },
+                        onValueChange = { budgetStr = it.filter { c -> c.isDigit() }; validationError = null },
                         label = { Text("Est. Budget (₹)") },
+                        placeholder = { Text("e.g. 2500") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = targetStr,
-                        onValueChange = { targetStr = it.filter { c -> c.isDigit() }.take(2) },
+                        onValueChange = { targetStr = it.filter { c -> c.isDigit() }.take(2); validationError = null },
                         label = { Text("Target Riders") },
+                        placeholder = { Text("e.g. 6") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -599,6 +738,7 @@ private fun CreateTeamDialog(
                         value = distance,
                         onValueChange = { distance = it },
                         label = { Text("Distance") },
+                        placeholder = { Text("e.g. 160 km") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -606,27 +746,52 @@ private fun CreateTeamDialog(
                         value = duration,
                         onValueChange = { duration = it },
                         label = { Text("Duration") },
+                        placeholder = { Text("e.g. 3.5 hrs") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
                 Text(
-                    "Rider Experience Level:",
+                    "Rider Experience Level Required:",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isDark) DarkTextPrimary else DeepNavy
                 )
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     levels.forEach { lvl ->
-                        FilterChip(
-                            selected = level == lvl,
+                        val isSelected = (level == lvl)
+                        Surface(
                             onClick = { level = lvl },
-                            label = { Text(lvl, fontSize = 11.sp) }
-                        )
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) (if (isDark) Cyan.copy(alpha = 0.25f) else OceanBlue.copy(alpha = 0.15f)) else (if (isDark) DarkSurfaceVariant else Color(0xFFF1F5F9)),
+                            border = BorderStroke(1.5.dp, if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkBorder else Color(0xFFCBD5E1)))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 75.dp)
+                                    .height(38.dp)
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = lvl,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkTextPrimary else DeepNavy),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -634,9 +799,11 @@ private fun CreateTeamDialog(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Team Ride Description") },
-                    placeholder = { Text("Looking for passionate tourers for scenic weekend cruise...") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = { Text("Describe your riding plan...") },
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
                 )
             }
         },
@@ -652,15 +819,37 @@ private fun CreateTeamDialog(
                         return@Button
                     }
                     if (startingPoint.isBlank()) {
-                        validationError = "Please enter a starting point"
+                        validationError = "Please enter or detect a starting point"
                         return@Button
                     }
                     if (dates.isBlank()) {
-                        validationError = "Please enter ride dates"
+                        validationError = "Please enter riding dates"
                         return@Button
                     }
-                    val budget = budgetStr.toIntOrNull() ?: 2500
-                    val target = targetStr.toIntOrNull() ?: 6
+                    if (route.isBlank()) {
+                        validationError = "Please enter route or itinerary"
+                        return@Button
+                    }
+                    val budget = if (budgetStr.isNotBlank()) {
+                        val b = budgetStr.toIntOrNull()
+                        if (b == null || b <= 0) {
+                            validationError = "Estimated budget must be a positive number"
+                            return@Button
+                        }
+                        b
+                    } else {
+                        2500
+                    }
+                    val target = if (targetStr.isNotBlank()) {
+                        val t = targetStr.toIntOrNull()
+                        if (t == null || t <= 0) {
+                            validationError = "Target riders must be a positive integer"
+                            return@Button
+                        }
+                        t
+                    } else {
+                        6
+                    }
                     onSubmit(name, destination, startingPoint, dates, route, budget, target, level, distance, duration, meetingPoint, description)
                 },
                 enabled = !isLoading,
@@ -677,8 +866,10 @@ private fun CreateTeamDialog(
                         color = if (isDark) DeepNavy else Color.White
                     )
                     Spacer(Modifier.width(6.dp))
+                    Text("Publishing...", fontWeight = FontWeight.Bold)
+                } else {
+                    Text("Publish", fontWeight = FontWeight.Bold)
                 }
-                Text("Save to MySQL", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

@@ -37,6 +37,8 @@ fun AcceptedConnectionsScreen(
     onViewIncomingRequests: () -> Unit = {},
     onViewSentRequests: () -> Unit = {},
     onOpenEmergencySos: () -> Unit = {},
+    onOpenGroupChat: (teamId: Int, teamName: String) -> Unit = { _, _ -> },
+    onStartFullNavigation: (tripId: Int, startCity: String, destCity: String, meetingCity: String, entryMode: com.example.routemate.models.NavigationEntryMode) -> Unit = { _, _, _, _, _ -> },
     viewModel: RideRequestViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -49,6 +51,8 @@ fun AcceptedConnectionsScreen(
     var selectedChatConnection by remember { mutableStateOf<RideConnectionDto?>(null) }
     var selectedBudgetConnection by remember { mutableStateOf<RideConnectionDto?>(null) }
     var selectedProfileConnection by remember { mutableStateOf<RideConnectionDto?>(null) }
+    var isEditingMeetingPoint by remember { mutableStateOf(false) }
+    var editedMeetingPointText by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.loadConnections()
@@ -118,7 +122,7 @@ fun AcceptedConnectionsScreen(
                     IconButton(onClick = { viewModel.loadConnections() }) {
                         Icon(
                             Icons.Default.Refresh,
-                            contentDescription = "Refresh",
+                            contentDescription = "Refresh Partners",
                             tint = if (isDark) Cyan else OceanBlue
                         )
                     }
@@ -178,6 +182,57 @@ fun AcceptedConnectionsScreen(
                 ) {
                     CircularProgressIndicator(color = Cyan)
                 }
+            } else if (uiState.errorMessage != null && uiState.connections.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isDark) DarkSurface else Color.White
+                        ),
+                        elevation = CardDefaults.cardElevation(2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = Color(0xFFEF4444),
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Text(
+                                "Unable to Load Partners",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = if (isDark) DarkTextPrimary else DeepNavy
+                            )
+                            Text(
+                                uiState.errorMessage ?: "Please check your connection or log in again.",
+                                fontSize = 13.sp,
+                                color = if (isDark) DarkTextSecondary else Color.Gray
+                            )
+                            Button(
+                                onClick = { viewModel.loadConnections() },
+                                colors = ButtonDefaults.buttonColors(containerColor = if (isDark) Cyan else OceanBlue),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Retry", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             } else if (uiState.connections.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -215,28 +270,49 @@ fun AcceptedConnectionsScreen(
                                 )
                             }
                             Text(
-                                "No Connected Riding Partners",
+                                "No Connected Riders Yet",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp,
                                 color = if (isDark) DarkTextPrimary else DeepNavy
                             )
                             Text(
-                                "When you accept an incoming ride request or another rider accepts yours, they will appear here as your official riding partners.",
+                                "Connect with riders to plan trips and share live locations.",
                                 fontSize = 13.sp,
                                 color = if (isDark) DarkTextSecondary else Color.Gray,
                                 lineHeight = 18.sp,
                                 modifier = Modifier.padding(horizontal = 8.dp)
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Button(
-                                onClick = onBack,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isDark) Cyan else OceanBlue,
-                                    contentColor = if (isDark) DeepNavy else Color.White
-                                ),
-                                shape = RoundedCornerShape(12.dp)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Find Riders to Connect")
+                                Button(
+                                    onClick = onBack,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isDark) Cyan else OceanBlue,
+                                        contentColor = if (isDark) DeepNavy else Color.White
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Default.PersonSearch, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Find Riders", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = onBack,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, if (isDark) Cyan else OceanBlue),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = if (isDark) Cyan else OceanBlue
+                                    )
+                                ) {
+                                    Icon(Icons.Default.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Explore Teams", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -252,9 +328,27 @@ fun AcceptedConnectionsScreen(
                             connection = conn,
                             isDark = isDark,
                             onViewProfile = { selectedProfileConnection = conn },
-                            onViewSharedTrip = { selectedSharedTripConnection = conn },
-                            onOpenChat = { selectedChatConnection = conn },
-                            onViewMeetingPoint = { selectedMeetingPointConnection = conn },
+                            onViewSharedTrip = {
+                                onStartFullNavigation(
+                                    conn.team_id ?: 1,
+                                    (conn.start_location ?: "Chennai").ifBlank { "Chennai" },
+                                    (conn.destination ?: "Pondicherry").ifBlank { "Pondicherry" },
+                                    "",
+                                    com.example.routemate.models.NavigationEntryMode.DIRECT_TRIP
+                                )
+                            },
+                            onOpenChat = {
+                                onOpenGroupChat(conn.team_id ?: conn.connection_id, (conn.team_name ?: "Ride Group Chat").ifBlank { "Ride Group Chat" })
+                            },
+                            onViewMeetingPoint = {
+                                onStartFullNavigation(
+                                    conn.team_id ?: 1,
+                                    (conn.start_location ?: "Chennai").ifBlank { "Chennai" },
+                                    (conn.destination ?: "Pondicherry").ifBlank { "Pondicherry" },
+                                    (conn.meeting_point ?: "").ifBlank { "" },
+                                    com.example.routemate.models.NavigationEntryMode.MEETING_POINT
+                                )
+                            },
                             onAccessBudget = { selectedBudgetConnection = conn },
                             onAccessSos = onOpenEmergencySos,
                             onDisconnect = { connectionToDisconnect = conn }
@@ -279,12 +373,16 @@ fun AcceptedConnectionsScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Rider ID: #${conn.partner_id}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color.Gray)
                     Text("Motorcycle: ${conn.motorcycle_brand_model} (${conn.motorcycle_cc} CC)", fontSize = 13.sp)
                     Text("Experience: ${conn.riding_experience}", fontSize = 13.sp)
+                    if (conn.partner_email.isNotBlank()) Text("Email: ${conn.partner_email}", fontSize = 13.sp)
+                    if (conn.partner_phone.isNotBlank()) Text("Phone: ${conn.partner_phone}", fontSize = 13.sp)
                     if (conn.riding_styles.isNotBlank()) Text("Riding Style: ${conn.riding_styles}", fontSize = 13.sp)
                     Text("Rating: ⭐ ${conn.rating} (${conn.review_count} verified reviews)", fontSize = 13.sp)
                     if (conn.partner_city.isNotBlank()) Text("City: ${conn.partner_city}", fontSize = 13.sp)
                     if (conn.partner_bio.isNotBlank()) Text("Bio: \"${conn.partner_bio}\"", fontSize = 12.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                    Text("Riding Status: ${conn.riding_status}", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             },
             confirmButton = {
@@ -301,21 +399,39 @@ fun AcceptedConnectionsScreen(
             containerColor = if (isDark) DarkSurface else Color.White,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Map, contentDescription = null, tint = if (isDark) Cyan else OceanBlue)
-                    Text("Shared Ride Information", fontWeight = FontWeight.Bold, color = if (isDark) DarkTextPrimary else DeepNavy)
+                    Icon(Icons.Default.AltRoute, contentDescription = null, tint = if (isDark) Cyan else OceanBlue)
+                    Text("Shared Team Trip", fontWeight = FontWeight.Bold, color = if (isDark) DarkTextPrimary else DeepNavy)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Route: ${conn.route.ifBlank { "${conn.start_location} → ${conn.destination}" }}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Team: ${conn.team_name ?: "RouteMate Riding Group"}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (isDark) DarkTextPrimary else DeepNavy)
+                    Text("Route: ${conn.start_location} → ${conn.destination}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = if (isDark) Cyan else OceanBlue)
                     Text("Travel Date: ${conn.travel_date}", fontSize = 13.sp)
-                    Text("Proposed Trip Budget: ₹${conn.budget}", fontSize = 13.sp)
-                    Text("Partners: You & ${conn.partner_name}", fontSize = 13.sp)
-                    Text("Status: Confirmed Riding Partners", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Total Trip Budget: ₹${conn.budget}", fontSize = 13.sp)
+                    Text("Distance: ${conn.distance ?: "150 km"} • Duration: ${conn.duration ?: "Weekend Tour"}", fontSize = 13.sp)
+                    Text("Active Members: ${conn.members_count ?: 2} riders", fontSize = 13.sp)
+                    Text("Meeting Point: ${conn.meeting_point ?: "${conn.start_location} Highway Point"}", fontSize = 13.sp)
+                    Text("Status: Confirmed Active Partners", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             },
             confirmButton = {
-                Button(onClick = { selectedSharedTripConnection = null }) { Text("Done") }
+                Button(
+                    onClick = {
+                        val gmmIntentUri = Uri.parse("geo:0,0?q=${Uri.encode("${conn.start_location} to ${conn.destination}")}")
+                        val mapIntent = Intent(Intent.ACTION_VIEW, gmmIntentUri)
+                        mapIntent.setPackage("com.google.android.apps.maps")
+                        try { context.startActivity(mapIntent) } catch (_: Exception) {}
+                        selectedSharedTripConnection = null
+                    }
+                ) {
+                    Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("View Route Map")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedSharedTripConnection = null }) { Text("Close") }
             }
         )
     }
@@ -323,8 +439,12 @@ fun AcceptedConnectionsScreen(
     // MEETING POINT DIALOG
     if (selectedMeetingPointConnection != null) {
         val conn = selectedMeetingPointConnection!!
+        val currentPoint = conn.meeting_point?.ifBlank { null } ?: "Designated Highway Point (${conn.start_location} Toll Plaza)"
         AlertDialog(
-            onDismissRequest = { selectedMeetingPointConnection = null },
+            onDismissRequest = { 
+                selectedMeetingPointConnection = null 
+                isEditingMeetingPoint = false
+            },
             containerColor = if (isDark) DarkSurface else Color.White,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -333,30 +453,101 @@ fun AcceptedConnectionsScreen(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Starting Point: ${conn.start_location}", fontWeight = FontWeight.Bold)
-                    Text("Meeting Location: Highway Convergence Point (${conn.start_location} → ${conn.destination})", fontSize = 13.sp)
-                    Text("Departure Time: Early Morning (05:30 AM)", fontSize = 13.sp)
-                    Text("Destination: ${conn.destination}", fontSize = 13.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Route: ${conn.start_location} → ${conn.destination}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    
+                    if (isEditingMeetingPoint) {
+                        OutlinedTextField(
+                            value = editedMeetingPointText,
+                            onValueChange = { editedMeetingPointText = it },
+                            label = { Text("Set New Meeting Location") },
+                            placeholder = { Text("e.g. Chengalpattu Toll Plaza, NH 45") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { isEditingMeetingPoint = false }) {
+                                Text("Cancel")
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Button(
+                                onClick = {
+                                    val newPt = editedMeetingPointText.trim()
+                                    if (newPt.isNotBlank()) {
+                                        viewModel.updateMeetingPoint(
+                                            connectionId = conn.connection_id,
+                                            teamId = conn.team_id,
+                                            meetingPoint = newPt
+                                        ) {
+                                            isEditingMeetingPoint = false
+                                            selectedMeetingPointConnection = null
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text("Save & Share")
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = if (isDark) DarkSurfaceVariant else Color(0xFFF1F5F9),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Meeting Location:", fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.SemiBold)
+                                Text(currentPoint, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (isDark) Cyan else OceanBlue)
+                                if (conn.meeting_point_lat != null && conn.meeting_point_lng != null) {
+                                    Text("GPS: ${conn.meeting_point_lat}, ${conn.meeting_point_lng}", fontSize = 11.sp, color = Color.Gray)
+                                }
+                            }
+                        }
+                        
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Destination: ${conn.destination}", fontSize = 12.sp, color = if (isDark) DarkTextSecondary else Color.DarkGray)
+                            TextButton(onClick = {
+                                editedMeetingPointText = conn.meeting_point ?: ""
+                                isEditingMeetingPoint = true
+                            }) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Change Point", fontSize = 12.sp)
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        val gmmIntentUri = Uri.parse("geo:0,0?q=${Uri.encode(conn.start_location + " highway toll")}")
-                        val mapIntent = Intent(Intent.ACTION_VIEW, gmmIntentUri)
-                        mapIntent.setPackage("com.google.android.apps.maps")
-                        try { context.startActivity(mapIntent) } catch (_: Exception) {}
-                        selectedMeetingPointConnection = null
+                if (!isEditingMeetingPoint) {
+                    Button(
+                        onClick = {
+                            val targetLocation = conn.meeting_point ?: "${conn.start_location} highway toll"
+                            val gmmIntentUri = if (conn.meeting_point_lat != null && conn.meeting_point_lng != null) {
+                                Uri.parse("geo:${conn.meeting_point_lat},${conn.meeting_point_lng}?q=${conn.meeting_point_lat},${conn.meeting_point_lng}(${Uri.encode(targetLocation)})")
+                            } else {
+                                Uri.parse("geo:0,0?q=${Uri.encode(targetLocation)}")
+                            }
+                            val mapIntent = Intent(Intent.ACTION_VIEW, gmmIntentUri)
+                            mapIntent.setPackage("com.google.android.apps.maps")
+                            try { context.startActivity(mapIntent) } catch (_: Exception) {}
+                            selectedMeetingPointConnection = null
+                        }
+                    ) {
+                        Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open in Maps")
                     }
-                ) {
-                    Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Open in Maps")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { selectedMeetingPointConnection = null }) { Text("Close") }
+                if (!isEditingMeetingPoint) {
+                    TextButton(onClick = { selectedMeetingPointConnection = null }) { Text("Close") }
+                }
             }
         )
     }
@@ -561,6 +752,13 @@ private fun AcceptedConnectionCard(
                             }
                         }
 
+                        Text(
+                            text = "Rider #${connection.partner_id} • ${if (!connection.team_name.isNullOrBlank()) connection.team_name else "Connected Partner"}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isDark) DarkTextSecondary else Color.Gray
+                        )
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -670,101 +868,124 @@ private fun AcceptedConnectionCard(
                     }
 
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Default.CalendarToday,
-                            contentDescription = null,
-                            tint = Color.Gray,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = connection.travel_date,
-                            fontSize = 11.sp,
-                            color = if (isDark) DarkTextSecondary else Color.DarkGray
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.CalendarToday,
+                                contentDescription = null,
+                                tint = Color.Gray,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = connection.travel_date,
+                                fontSize = 11.sp,
+                                color = if (isDark) DarkTextSecondary else Color.DarkGray
+                            )
+                        }
+
+                        if (!connection.meeting_point.isNullOrBlank()) {
+                            Text(
+                                text = "🚩 ${connection.meeting_point}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isDark) Cyan else OceanBlue,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
 
-            // 6 Options Grid (Requirement 6)
+            // Action Buttons Grid with Consistent RouteMate Blue Styling
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Row 1: View Profile & View Shared Trip
+                val buttonColor = if (isDark) Cyan else OceanBlue
+                val buttonTextColor = if (isDark) DeepNavy else Color.White
+
+                // Row 1: View Profile & Start Trip
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = onViewProfile,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(38.dp),
                         shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = buttonColor, contentColor = buttonTextColor),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Person, contentDescription = null, tint = buttonTextColor, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("View Profile", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("View Profile", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = buttonTextColor)
                     }
 
-                    OutlinedButton(
+                    Button(
                         onClick = onViewSharedTrip,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(38.dp),
                         shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = buttonColor, contentColor = buttonTextColor),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Navigation, contentDescription = null, tint = buttonTextColor, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Shared Trip", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Start Trip", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = buttonTextColor)
                     }
                 }
 
-                // Row 2: Open Chat & View Meeting Point
+                // Row 2: Open Chat & Meeting Point
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = onOpenChat,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(38.dp),
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = if (isDark) Cyan else OceanBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = buttonColor, contentColor = buttonTextColor),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Default.Chat, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Chat, contentDescription = null, tint = buttonTextColor, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Open Chat", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (isDark) DeepNavy else Color.White)
+                        Text("Open Chat", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = buttonTextColor)
                     }
 
-                    OutlinedButton(
+                    Button(
                         onClick = onViewMeetingPoint,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(38.dp),
                         shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = buttonColor, contentColor = buttonTextColor),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.LocationOn, contentDescription = null, tint = buttonTextColor, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Meeting Point", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Meeting Point", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = buttonTextColor)
                     }
                 }
 
                 // Row 3: Budget Splitter & Emergency SOS
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = onAccessBudget,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(38.dp),
                         shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = buttonColor, contentColor = buttonTextColor),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Calculate, contentDescription = null, tint = buttonTextColor, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Budget Splitter", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Budget Splitter", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = buttonTextColor)
                     }
 
-                    OutlinedButton(
+                    Button(
                         onClick = onAccessSos,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(38.dp),
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD32F2F)),
-                        border = BorderStroke(1.dp, Color(0xFFD32F2F).copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Emergency SOS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Emergency SOS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 }
 

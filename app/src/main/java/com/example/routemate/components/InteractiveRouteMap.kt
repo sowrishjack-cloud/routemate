@@ -93,6 +93,7 @@ fun InteractiveRouteMap(
     var selectedMarkerInfo by remember { mutableStateOf<String?>(null) }
     var useNativeMap by remember { mutableStateOf(true) }
     var activeMapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
+    var activeMapViewInstance by remember { mutableStateOf<MapView?>(null) }
     var mapLoadError by remember { mutableStateOf<String?>(null) }
     var showTurnByTurnDialog by remember { mutableStateOf(false) }
 
@@ -175,7 +176,10 @@ fun InteractiveRouteMap(
                     destName = destName,
                     coordinates = finalCoordinates,
                     pois = pois,
-                    onMapReady = { activeMapInstance = it },
+                    onMapReady = { map, view ->
+                        activeMapInstance = map
+                        activeMapViewInstance = view
+                    },
                     onMarkerSelected = { selectedMarkerInfo = it },
                     onMapError = { err ->
                         Log.e(TAG, "MapLibre runtime error: $err")
@@ -326,7 +330,11 @@ fun InteractiveRouteMap(
                     icon = Icons.Default.Add,
                     contentDescription = "Zoom In",
                     onClick = {
-                        activeMapInstance?.animateCamera(CameraUpdateFactory.zoomIn())
+                        activeMapInstance?.let { map ->
+                            val currentZoom = map.cameraPosition.zoom
+                            val nextZoom = (currentZoom + 1.0).coerceAtMost(18.0)
+                            map.animateCamera(CameraUpdateFactory.zoomTo(nextZoom), 250)
+                        }
                     }
                 )
 
@@ -335,27 +343,23 @@ fun InteractiveRouteMap(
                     icon = Icons.Default.Remove,
                     contentDescription = "Zoom Out",
                     onClick = {
-                        activeMapInstance?.animateCamera(CameraUpdateFactory.zoomOut())
+                        activeMapInstance?.let { map ->
+                            val currentZoom = map.cameraPosition.zoom
+                            val nextZoom = (currentZoom - 1.0).coerceAtLeast(2.0)
+                            map.animateCamera(CameraUpdateFactory.zoomTo(nextZoom), 250)
+                        }
                     }
                 )
 
-                // My Location / GPS Button
+                // My Location / Re-center Route Button
                 MapControlButton(
                     icon = Icons.Default.MyLocation,
-                    contentDescription = "My Location",
+                    contentDescription = "Center on Route",
                     onClick = {
                         activeMapInstance?.let { map ->
-                            val pt = resolvedStartCoords ?: resolvedDestCoords
-                            if (pt != null && pt.lat != 0.0) {
-                                map.animateCamera(
-                                    CameraUpdateFactory.newLatLngZoom(
-                                        LatLng(pt.lat, pt.lon),
-                                        14.0
-                                    )
-                                )
-                                selectedMarkerInfo = "Centered on start position: $startName"
-                            } else {
-                                selectedMarkerInfo = "GPS Location: Start location specified"
+                            activeMapViewInstance?.let { view ->
+                                centerCameraOnRoute(map, view, finalCoordinates, resolvedStartCoords, resolvedDestCoords)
+                                selectedMarkerInfo = "Centered on route"
                             }
                         }
                     }
@@ -456,13 +460,18 @@ private fun MapLibreNativeView(
     destName: String,
     coordinates: List<List<Double>>,
     pois: List<NearbyPlaceItemDto>,
-    onMapReady: (MapLibreMap) -> Unit,
+    onMapReady: (MapLibreMap, MapView) -> Unit,
     onMarkerSelected: (String) -> Unit,
     onMapError: (String) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember { MapView(context) }
+    var loadedStyle by remember { mutableStateOf<Style?>(null) }
+    var mapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
+
+    // Track the route signature to only frame camera when route actually changes
+    var lastFramedRouteKey by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -484,10 +493,53 @@ private fun MapLibreNativeView(
         }
     }
 
+    val currentRouteKey = remember(startCoords, destCoords, coordinates.size) {
+        "${startCoords?.lat}_${startCoords?.lon}_${destCoords?.lat}_${destCoords?.lon}_${coordinates.size}"
+    }
+
+    LaunchedEffect(loadedStyle, currentRouteKey, pois) {
+        val s = loadedStyle
+        val m = mapInstance
+        if (s != null && m != null) {
+            val isNewRoute = (currentRouteKey != lastFramedRouteKey)
+            if (isNewRoute) {
+                lastFramedRouteKey = currentRouteKey
+            }
+            updateInteractiveMapLayers(
+                mapboxMap = m,
+                mapView = mapView,
+                style = s,
+                startCoords = startCoords,
+                destCoords = destCoords,
+                startName = startName,
+                destName = destName,
+                coordinates = coordinates,
+                pois = pois,
+                onMarkerSelected = onMarkerSelected,
+                fitCamera = isNewRoute
+            )
+        }
+    }
+
     AndroidView(
         factory = {
             mapView.apply {
                 onCreate(Bundle())
+
+                // Disallow parent ScrollView from intercepting map gestures (pinch-to-zoom, pan, drag)
+                setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN,
+                        android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        android.view.MotionEvent.ACTION_UP,
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                    }
+                    false
+                }
 
                 // Detailed listeners for CARTO style and tile loading errors
                 addOnDidFailLoadingMapListener { errorMessage ->
@@ -497,14 +549,17 @@ private fun MapLibreNativeView(
 
                 getMapAsync { mapboxMap ->
                     try {
-                        onMapReady(mapboxMap)
+                        mapInstance = mapboxMap
+                        onMapReady(mapboxMap, mapView)
 
-                        // Enable full navigation gestures: Zoom, Scroll, Rotate, Tilt, Compass
+                        // Enable full navigation gestures: Zoom, Scroll, Rotate, Tilt, DoubleTap, QuickZoom
                         mapboxMap.uiSettings.apply {
                             isZoomGesturesEnabled = true
                             isScrollGesturesEnabled = true
                             isRotateGesturesEnabled = true
                             isTiltGesturesEnabled = true
+                            isDoubleTapGesturesEnabled = true
+                            isQuickZoomGesturesEnabled = true
                             isCompassEnabled = true
                             isAttributionEnabled = false
                             isLogoEnabled = false
@@ -525,146 +580,21 @@ private fun MapLibreNativeView(
 
                         mapboxMap.setStyle(styleBuilder) { style ->
                             Log.d(TAG, "CARTO Voyager style loaded successfully")
-
-                            // 1. Draw Road Route using MapLibre GeoJSON Source and LineLayer
-                            val latLngs = mutableListOf<LatLng>()
-                            if (coordinates.isNotEmpty()) {
-                                try {
-                                    val pointList = mutableListOf<Point>()
-                                    for (coord in coordinates) {
-                                        if (coord.size >= 2) {
-                                            pointList.add(Point.fromLngLat(coord[0], coord[1]))
-                                            latLngs.add(LatLng(coord[1], coord[0]))
-                                        }
-                                    }
-
-                                    if (pointList.size >= 2) {
-                                        val lineString = LineString.fromLngLats(pointList)
-                                        val feature = Feature.fromGeometry(lineString)
-                                        val featureCollection = FeatureCollection.fromFeature(feature)
-
-                                        val sourceId = "osrm-road-source"
-                                        val casingLayerId = "osrm-road-casing"
-                                        val lineLayerId = "osrm-road-layer"
-
-                                        // GeoJSON Source
-                                        style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(featureCollection)
-                                            ?: style.addSource(GeoJsonSource(sourceId, featureCollection))
-
-                                        // Outer Dark Blue Casing
-                                        if (style.getLayer(casingLayerId) == null) {
-                                            val casing = LineLayer(casingLayerId, sourceId).apply {
-                                                setProperties(
-                                                    PropertyFactory.lineColor(android.graphics.Color.parseColor("#082958")),
-                                                    PropertyFactory.lineWidth(7.5f),
-                                                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                                                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-                                                )
-                                            }
-                                            style.addLayer(casing)
-                                        }
-
-                                        // Main Road Route Blue LineLayer
-                                        if (style.getLayer(lineLayerId) == null) {
-                                            val routeLine = LineLayer(lineLayerId, sourceId).apply {
-                                                setProperties(
-                                                    PropertyFactory.lineColor(android.graphics.Color.parseColor("#1764C0")),
-                                                    PropertyFactory.lineWidth(5.0f),
-                                                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                                                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-                                                )
-                                            }
-                                            style.addLayer(routeLine)
-                                        }
-                                        Log.d(TAG, "Rendered GeoJson LineLayer route with ${pointList.size} waypoints")
-                                    }
-                                } catch (e: Throwable) {
-                                    Log.e(TAG, "Error adding GeoJson LineLayer: ${e.message}", e)
-                                }
-
-                                // Also add standard PolylineOptions for maximum cross-device rendering guarantee
-                                try {
-                                    mapboxMap.addPolyline(
-                                        PolylineOptions()
-                                            .addAll(latLngs)
-                                            .color(android.graphics.Color.parseColor("#1764C0"))
-                                            .width(4.5f)
-                                    )
-                                } catch (_: Throwable) {}
-                            }
-
-                            // 2. Add Starting Marker
-                            startCoords?.let {
-                                if (it.lat != 0.0 && it.lon != 0.0) {
-                                    mapboxMap.addMarker(
-                                        MarkerOptions()
-                                            .position(LatLng(it.lat, it.lon))
-                                            .title("Start: $startName")
-                                    )
-                                    if (latLngs.isEmpty()) latLngs.add(LatLng(it.lat, it.lon))
-                                }
-                            }
-
-                            // 3. Add Destination Marker
-                            destCoords?.let {
-                                if (it.lat != 0.0 && it.lon != 0.0) {
-                                    mapboxMap.addMarker(
-                                        MarkerOptions()
-                                            .position(LatLng(it.lat, it.lon))
-                                            .title("Destination: $destName")
-                                    )
-                                    if (latLngs.size < 2) latLngs.add(LatLng(it.lat, it.lon))
-                                }
-                            }
-
-                            // 4. Add Nearby Points of Interest (POIs)
-                            pois.take(6).forEach { poi ->
-                                if (poi.lat != 0.0 && poi.lon != 0.0) {
-                                    mapboxMap.addMarker(
-                                        MarkerOptions()
-                                            .position(LatLng(poi.lat, poi.lon))
-                                            .title("${poi.safeIcon} ${poi.safeName}")
-                                    )
-                                }
-                            }
-
-                            mapboxMap.setOnMarkerClickListener { marker ->
-                                onMarkerSelected(marker.title ?: "Location")
-                                true
-                            }
-
-                            // 5. Fit camera to bounds safely after layout measurement
-                            if (latLngs.size >= 2) {
-                                val builder = LatLngBounds.Builder()
-                                for (p in latLngs) builder.include(p)
-                                mapView.post {
-                                    try {
-                                        if (mapView.width > 0 && mapView.height > 0) {
-                                            mapboxMap.animateCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), 40))
-                                        } else {
-                                            mapboxMap.cameraPosition = CameraPosition.Builder()
-                                                .target(latLngs.first())
-                                                .zoom(7.5)
-                                                .build()
-                                        }
-                                    } catch (_: Throwable) {
-                                        mapboxMap.cameraPosition = CameraPosition.Builder()
-                                            .target(latLngs.first())
-                                            .zoom(7.5)
-                                            .build()
-                                    }
-                                }
-                            } else if (destCoords != null && destCoords.lat != 0.0) {
-                                mapboxMap.cameraPosition = CameraPosition.Builder()
-                                    .target(LatLng(destCoords.lat, destCoords.lon))
-                                    .zoom(10.0)
-                                    .build()
-                            } else if (startCoords != null && startCoords.lat != 0.0) {
-                                mapboxMap.cameraPosition = CameraPosition.Builder()
-                                    .target(LatLng(startCoords.lat, startCoords.lon))
-                                    .zoom(10.0)
-                                    .build()
-                            }
+                            loadedStyle = style
+                            lastFramedRouteKey = currentRouteKey
+                            updateInteractiveMapLayers(
+                                mapboxMap = mapboxMap,
+                                mapView = mapView,
+                                style = style,
+                                startCoords = startCoords,
+                                destCoords = destCoords,
+                                startName = startName,
+                                destName = destName,
+                                coordinates = coordinates,
+                                pois = pois,
+                                onMarkerSelected = onMarkerSelected,
+                                fitCamera = true
+                            )
                         }
                     } catch (e: Throwable) {
                         Log.e(TAG, "MapLibre setup exception: ${e.message}", e)
@@ -673,8 +603,243 @@ private fun MapLibreNativeView(
                 }
             }
         },
+        update = { view ->
+            val s = loadedStyle
+            val m = mapInstance
+            if (s != null && m != null) {
+                val isNewRoute = (currentRouteKey != lastFramedRouteKey)
+                if (isNewRoute) {
+                    lastFramedRouteKey = currentRouteKey
+                }
+                updateInteractiveMapLayers(
+                    mapboxMap = m,
+                    mapView = view,
+                    style = s,
+                    startCoords = startCoords,
+                    destCoords = destCoords,
+                    startName = startName,
+                    destName = destName,
+                    coordinates = coordinates,
+                    pois = pois,
+                    onMarkerSelected = onMarkerSelected,
+                    fitCamera = isNewRoute
+                )
+            }
+        },
         modifier = Modifier.fillMaxSize()
     )
+}
+
+private fun updateInteractiveMapLayers(
+    mapboxMap: MapLibreMap,
+    mapView: MapView,
+    style: Style,
+    startCoords: CoordinatesDto?,
+    destCoords: CoordinatesDto?,
+    startName: String,
+    destName: String,
+    coordinates: List<List<Double>>,
+    pois: List<NearbyPlaceItemDto>,
+    onMarkerSelected: (String) -> Unit,
+    fitCamera: Boolean = false
+) {
+    try {
+        mapboxMap.clear()
+        val latLngs = mutableListOf<LatLng>()
+
+        // 1. Draw GeoJSON Route
+        val pointList = mutableListOf<Point>()
+        for (coord in coordinates) {
+            if (coord.size >= 2) {
+                pointList.add(Point.fromLngLat(coord[0], coord[1]))
+                latLngs.add(LatLng(coord[1], coord[0]))
+            }
+        }
+
+        val sourceId = "interactive-road-source"
+        val casingLayerId = "interactive-road-casing"
+        val lineLayerId = "interactive-road-layer"
+
+        if (pointList.size >= 2) {
+            val lineString = LineString.fromLngLats(pointList)
+            val feature = Feature.fromGeometry(lineString)
+            val featureCollection = FeatureCollection.fromFeature(feature)
+
+            style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(featureCollection)
+                ?: style.addSource(GeoJsonSource(sourceId, featureCollection))
+
+            if (style.getLayer(casingLayerId) == null) {
+                val casing = LineLayer(casingLayerId, sourceId).apply {
+                    setProperties(
+                        PropertyFactory.lineColor(android.graphics.Color.parseColor("#082958")),
+                        PropertyFactory.lineWidth(7.0f),
+                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                    )
+                }
+                style.addLayer(casing)
+            }
+
+            if (style.getLayer(lineLayerId) == null) {
+                val routeLine = LineLayer(lineLayerId, sourceId).apply {
+                    setProperties(
+                        PropertyFactory.lineColor(android.graphics.Color.parseColor("#00E5FF")),
+                        PropertyFactory.lineWidth(4.5f),
+                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                    )
+                }
+                style.addLayer(routeLine)
+            }
+        } else {
+            try {
+                style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+            } catch (_: Throwable) {}
+        }
+
+        // 2. Add Starting Marker
+        startCoords?.let {
+            if (it.lat != 0.0 && it.lon != 0.0) {
+                mapboxMap.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(it.lat, it.lon))
+                        .title("Start: $startName")
+                )
+                latLngs.add(LatLng(it.lat, it.lon))
+            }
+        }
+
+        // 3. Add Destination Marker
+        destCoords?.let {
+            if (it.lat != 0.0 && it.lon != 0.0) {
+                mapboxMap.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(it.lat, it.lon))
+                        .title("Destination: $destName")
+                )
+                latLngs.add(LatLng(it.lat, it.lon))
+            }
+        }
+
+        // 4. Nearby POIs
+        pois.take(6).forEach { poi ->
+            if (poi.lat != 0.0 && poi.lon != 0.0) {
+                mapboxMap.addMarker(
+                    MarkerOptions()
+                        .position(LatLng(poi.lat, poi.lon))
+                        .title("${poi.safeIcon} ${poi.safeName}")
+                )
+            }
+        }
+
+        mapboxMap.setOnMarkerClickListener { marker ->
+            onMarkerSelected(marker.title ?: "Location")
+            true
+        }
+
+        // 5. Fit camera to bounds ONLY when requested (e.g. initial load, route change, or re-center)
+        if (fitCamera) {
+            val validPoints = latLngs.filter {
+                it.latitude in 6.0..38.0 && it.longitude in 65.0..100.0 && !it.latitude.isNaN() && !it.longitude.isNaN()
+            }
+            if (validPoints.isNotEmpty()) {
+                val minLat = validPoints.minOf { it.latitude }
+                val maxLat = validPoints.maxOf { it.latitude }
+                val minLon = validPoints.minOf { it.longitude }
+                val maxLon = validPoints.maxOf { it.longitude }
+
+                val center = LatLng((minLat + maxLat) / 2.0, (minLon + maxLon) / 2.0)
+                val maxDelta = maxOf(maxLat - minLat, maxLon - minLon)
+                val approxZoom = when {
+                    maxDelta > 20.0 -> 4.8
+                    maxDelta > 12.0 -> 5.5
+                    maxDelta > 6.0 -> 6.5
+                    maxDelta > 3.0 -> 7.8
+                    maxDelta > 1.5 -> 8.8
+                    maxDelta > 0.8 -> 9.8
+                    maxDelta > 0.3 -> 11.0
+                    else -> 12.5
+                }
+
+                if (validPoints.size >= 2) {
+                    val builder = LatLngBounds.Builder()
+                    for (p in validPoints) builder.include(p)
+                    val bounds = builder.build()
+                    mapView.post {
+                        try {
+                            val pad = (mapView.width * 0.10).toInt().coerceIn(30, 80)
+                            if (mapView.width > pad * 2 && mapView.height > pad * 2) {
+                                mapboxMap.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad), 500)
+                            } else {
+                                mapboxMap.cameraPosition = CameraPosition.Builder()
+                                    .target(center)
+                                    .zoom(approxZoom)
+                                    .build()
+                            }
+                        } catch (_: Throwable) {
+                            mapboxMap.cameraPosition = CameraPosition.Builder()
+                                .target(center)
+                                .zoom(approxZoom)
+                                .build()
+                        }
+                    }
+                } else {
+                    mapboxMap.cameraPosition = CameraPosition.Builder()
+                        .target(center)
+                        .zoom(approxZoom)
+                        .build()
+                }
+            } else {
+                mapboxMap.cameraPosition = CameraPosition.Builder()
+                    .target(LatLng(20.5937, 78.9629))
+                    .zoom(4.5)
+                    .build()
+            }
+        }
+    } catch (e: Throwable) {
+        Log.e(TAG, "Error in updateInteractiveMapLayers: ${e.message}")
+    }
+}
+
+private fun centerCameraOnRoute(
+    mapboxMap: MapLibreMap,
+    mapView: MapView,
+    coordinates: List<List<Double>>,
+    startCoords: CoordinatesDto?,
+    destCoords: CoordinatesDto?
+) {
+    try {
+        val latLngs = mutableListOf<LatLng>()
+        for (c in coordinates) {
+            if (c.size >= 2) latLngs.add(LatLng(c[1], c[0]))
+        }
+        startCoords?.let { if (it.lat != 0.0) latLngs.add(LatLng(it.lat, it.lon)) }
+        destCoords?.let { if (it.lat != 0.0) latLngs.add(LatLng(it.lat, it.lon)) }
+
+        val validPoints = latLngs.filter {
+            it.latitude in 6.0..38.0 && it.longitude in 65.0..100.0 && !it.latitude.isNaN() && !it.longitude.isNaN()
+        }
+
+        if (validPoints.size >= 2) {
+            val builder = LatLngBounds.Builder()
+            for (p in validPoints) builder.include(p)
+            val bounds = builder.build()
+            val pad = (mapView.width * 0.10).toInt().coerceIn(30, 80)
+            if (mapView.width > pad * 2 && mapView.height > pad * 2) {
+                mapboxMap.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad), 400)
+            } else {
+                val minLat = validPoints.minOf { it.latitude }
+                val maxLat = validPoints.maxOf { it.latitude }
+                val minLon = validPoints.minOf { it.longitude }
+                val maxLon = validPoints.maxOf { it.longitude }
+                mapboxMap.easeCamera(CameraUpdateFactory.newLatLng(LatLng((minLat + maxLat) / 2.0, (minLon + maxLon) / 2.0)), 400)
+            }
+        } else if (validPoints.size == 1) {
+            mapboxMap.easeCamera(CameraUpdateFactory.newLatLngZoom(validPoints.first(), 13.0), 400)
+        }
+    } catch (e: Throwable) {
+        Log.e(TAG, "Failed to center camera on route: ${e.message}")
+    }
 }
 
 @Composable

@@ -2,6 +2,9 @@ package com.example.routemate.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.routemate.data.remote.CoordinatesDto
+import com.example.routemate.data.remote.DynamicRoutingEngine
+import com.example.routemate.data.remote.GeocodingResultDto
 import com.example.routemate.data.repository.RiderRepository
 import com.example.routemate.models.Rider
 import kotlinx.coroutines.Job
@@ -15,6 +18,9 @@ import kotlinx.coroutines.launch
 data class MatchUiState(
     val riders: List<Rider> = emptyList(),
     val isLoading: Boolean = false,
+    val isSearchingSuggestions: Boolean = false,
+    val suggestions: List<GeocodingResultDto> = emptyList(),
+    val selectedCoords: CoordinatesDto? = null,
     val errorMessage: String? = null,
     val destination: String = "",
     val maxBudget: Float = 40000f,
@@ -29,6 +35,7 @@ class MatchViewModel(
     val uiState: StateFlow<MatchUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var suggestionJob: Job? = null
 
     init {
         loadRiders()
@@ -47,9 +54,20 @@ class MatchViewModel(
 
             result.fold(
                 onSuccess = { riderList ->
+                    val uniqueRiders = riderList
+                        .filter { r ->
+                            val n = r.name?.lowercase() ?: ""
+                            !n.contains("bangalore road warriors") && !n.contains("179559")
+                        }
+                        .distinctBy {
+                            val dest = it.destination?.trim()?.lowercase() ?: ""
+                            val name = it.name?.trim()?.lowercase() ?: ""
+                            val dates = it.dates?.trim()?.lowercase() ?: ""
+                            "${dest}_${name}_$dates"
+                        }
                     _uiState.update {
                         it.copy(
-                            riders = riderList,
+                            riders = uniqueRiders,
                             isLoading = false,
                             errorMessage = null
                         )
@@ -70,6 +88,46 @@ class MatchViewModel(
     fun setDestination(dest: String) {
         _uiState.update { it.copy(destination = dest) }
         debounceSearch()
+        fetchSuggestions(dest)
+    }
+
+    fun selectSuggestion(suggestion: GeocodingResultDto) {
+        val shortName = suggestion.displayName.split(",").firstOrNull()?.trim() ?: suggestion.displayName
+        _uiState.update {
+            it.copy(
+                destination = shortName,
+                suggestions = emptyList(),
+                isSearchingSuggestions = false,
+                selectedCoords = CoordinatesDto(suggestion.latitude, suggestion.longitude)
+            )
+        }
+        loadRiders()
+    }
+
+    fun clearDestination() {
+        _uiState.update {
+            it.copy(
+                destination = "",
+                suggestions = emptyList(),
+                isSearchingSuggestions = false,
+                selectedCoords = null
+            )
+        }
+        loadRiders()
+    }
+
+    private fun fetchSuggestions(query: String) {
+        suggestionJob?.cancel()
+        if (query.trim().length < 2) {
+            _uiState.update { it.copy(suggestions = emptyList(), isSearchingSuggestions = false) }
+            return
+        }
+        suggestionJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSearchingSuggestions = true) }
+            delay(300)
+            val list = DynamicRoutingEngine.searchSuggestions(query)
+            _uiState.update { it.copy(suggestions = list, isSearchingSuggestions = false) }
+        }
     }
 
     fun setMaxBudget(budget: Float) {
@@ -90,4 +148,3 @@ class MatchViewModel(
         }
     }
 }
-

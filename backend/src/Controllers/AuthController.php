@@ -151,6 +151,55 @@ class AuthController {
         Response::success(['user' => $user], 'Authenticated user profile');
     }
 
+    public function refresh(): void {
+        $headers = function_exists('getallheaders') ? getallheaders() : [];
+        $authHeader = $headers['Authorization']
+            ?? $headers['authorization']
+            ?? $_SERVER['HTTP_AUTHORIZATION']
+            ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+            ?? null;
+
+        $token = null;
+        if ($authHeader && preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
+            $token = $matches[1];
+        } else {
+            $input = json_decode(file_get_contents('php://input'), true) ?: [];
+            $token = $input['token'] ?? null;
+        }
+
+        if (!$token || $token === 'guest_session_token') {
+            Response::error('Valid token required for refresh', 401);
+        }
+
+        $payload = JWT::verifyForRefresh($token);
+        if (!$payload) {
+            error_log('RouteMate Auth refresh failed: invalid or expired beyond grace window');
+            Response::error('Session expired. Please log in again.', 401);
+        }
+
+        $db = Database::getConnection();
+        $stmt = $db->prepare('SELECT id, email, full_name, phone_number, age, city_state, bio, avatar_url, is_verified, role FROM users WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => (int)$payload['user_id']]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$user) {
+            Response::error('User no longer exists', 401);
+        }
+
+        $newToken = JWT::generate([
+            'user_id' => (int)$user['id'],
+            'email' => $user['email']
+        ]);
+
+        $user['name'] = $user['full_name'];
+        $user['phone'] = $user['phone_number'];
+
+        Response::success([
+            'token' => $newToken,
+            'user' => $user
+        ], 'Token refreshed successfully');
+    }
+
     public function logout(): void {
         Response::success(null, 'Logged out successfully');
     }

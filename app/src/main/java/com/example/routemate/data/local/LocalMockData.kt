@@ -22,7 +22,7 @@ object LocalMockData {
             startingPoint = "Chennai",
             distance = "160 km",
             duration = "3.5 hrs",
-            meetingPoint = "ECR Toll Gate, Chennai"
+            meetingPoint = ""
         ),
         Rider(
             id = "2",
@@ -74,7 +74,7 @@ object LocalMockData {
             startingPoint = "Bengaluru",
             distance = "560 km",
             duration = "10 hrs",
-            meetingPoint = "Nelamangala Toll Gate"
+            meetingPoint = "Nelamangala Highway Junction"
         ),
         Rider(
             id = "6",
@@ -158,7 +158,7 @@ object LocalMockData {
             startingPoint = "Chennai",
             distance = "160 km",
             duration = "3.5 hrs",
-            meetingPoint = "Mahabalipuram Toll Gate"
+            meetingPoint = "Mahabalipuram Junction"
         ),
         Team(
             id = "2",
@@ -194,19 +194,163 @@ object LocalMockData {
         ),
         Team(
             id = "4",
-            name = "Goa Long Weekend",
+            name = "Goa Coastal Ride",
             destination = "Goa",
             dates = "Dec 5-8",
-            route = "Bengaluru - Gokarna - Goa",
+            route = "Pune - Kolhapur - Goa",
             budget = 6000,
             members = 4,
             target = 6,
             level = "Intermediate",
             description = "Two riders wanted for coastal highway run. Scenic stops, beach bonfires, and great food.",
-            startingPoint = "Bengaluru",
-            distance = "560 km",
-            duration = "10 hrs",
-            meetingPoint = "Nelamangala Toll Plaza"
+            startingPoint = "Pune",
+            distance = "450 km",
+            duration = "8 hrs",
+            meetingPoint = "Katraj Bypass, Pune"
+        ),
+        Team(
+            id = "5",
+            name = "Western Ghats Explorers",
+            destination = "Chikmagalur",
+            dates = "Dec 6-8",
+            route = "Mangaluru - Hassan - Chikmagalur",
+            budget = 5500,
+            members = 3,
+            target = 6,
+            level = "Intermediate",
+            description = "Exploring Mullayanagiri peak, coffee estates and scenic hairpin bends.",
+            startingPoint = "Mangaluru",
+            distance = "150 km",
+            duration = "3.5 hrs",
+            meetingPoint = "Mangaluru Highway Junction"
+        ),
+        Team(
+            id = "6",
+            name = "Kerala Coastal Riders",
+            destination = "Kovalam",
+            dates = "Dec 15-18",
+            route = "Kochi - Varkala - Kovalam",
+            budget = 4800,
+            members = 4,
+            target = 6,
+            level = "Intermediate",
+            description = "Scenic coastal highway run, clifftop cafes, and beach sunset rides.",
+            startingPoint = "Kochi",
+            distance = "240 km",
+            duration = "5.5 hrs",
+            meetingPoint = "Vytilla Junction"
+        ),
+        Team(
+            id = "7",
+            name = "Himalayan Adventure Crew",
+            destination = "Jispa",
+            dates = "Jun 20-25",
+            route = "Manali - Jispa - Sissu",
+            budget = 18000,
+            members = 5,
+            target = 8,
+            level = "Experienced",
+            description = "Cross the Atal Tunnel into Lahaul valley, high mountain rivers, and snow peaks.",
+            startingPoint = "Manali",
+            distance = "140 km",
+            duration = "4.5 hrs",
+            meetingPoint = "Mall Road, Manali"
+        ),
+        Team(
+            id = "8",
+            name = "Nilgiri Weekend Riders",
+            destination = "Ooty",
+            dates = "Nov 22-24",
+            route = "Coimbatore - Ooty - Coonoor",
+            budget = 4200,
+            members = 4,
+            target = 6,
+            level = "Intermediate",
+            description = "Hairpin bend guidance, cool tea estate air, and mountain viewpoint stops.",
+            startingPoint = "Coimbatore",
+            distance = "90 km",
+            duration = "3 hrs",
+            meetingPoint = "Mettupalayam"
+        ),
+        Team(
+            id = "9",
+            name = "Spiti Adventure Riders",
+            destination = "Spiti Valley",
+            dates = "Jul 10-18",
+            route = "Shimla - Kaza - Spiti",
+            budget = 24000,
+            members = 3,
+            target = 6,
+            level = "Experienced",
+            description = "Challenging high altitude mountain terrain, ancient monasteries, and rugged trails.",
+            startingPoint = "Shimla",
+            distance = "420 km",
+            duration = "3 days",
+            meetingPoint = "Shimla Bypass"
+        ),
+        Team(
+            id = "10",
+            name = "Rajasthan Desert Ride",
+            destination = "Jaisalmer",
+            dates = "Jan 10-15",
+            route = "Jaipur - Jodhpur - Jaisalmer",
+            budget = 14000,
+            members = 4,
+            target = 6,
+            level = "Intermediate",
+            description = "Golden dunes, royal forts, starry night campouts and highway straights.",
+            startingPoint = "Jaipur",
+            distance = "570 km",
+            duration = "2 days",
+            meetingPoint = "Ajmer Road Toll"
+        ),
+        Team(
+            id = "11",
+            name = "Ladakh Expedition",
+            destination = "Pangong",
+            dates = "Jul 1-8",
+            route = "Leh - Nubra - Pangong",
+            budget = 28000,
+            members = 5,
+            target = 8,
+            level = "Experienced",
+            description = "Khardung La, double-humped camels of Hunder and high-altitude blue lakes.",
+            startingPoint = "Leh",
+            distance = "450 km",
+            duration = "4 days",
+            meetingPoint = "Shanti Stupa Road"
+        ),
+        Team(
+            id = "12",
+            name = "Meghalaya Scenic Riders",
+            destination = "Cherrapunji",
+            dates = "Oct 15-18",
+            route = "Guwahati - Shillong - Cherrapunji",
+            budget = 6500,
+            members = 3,
+            target = 5,
+            level = "All levels",
+            description = "Living root bridges, roaring waterfalls and mist-draped mountain passes.",
+            startingPoint = "Guwahati",
+            distance = "160 km",
+            duration = "5 hrs",
+            meetingPoint = "Khanapara"
+        ),
+        Team(
+            id = "13",
+            name = "Karnataka Nature Riders",
+            destination = "Coorg",
+            dates = "Nov 28-30",
+            route = "Mysuru - Kushalnagar - Coorg",
+            budget = 4000,
+            members = 4,
+            target = 6,
+            level = "Beginner friendly",
+            description = "Lush coffee estates, winding estate curves and riverside campsite bonfires.",
+            startingPoint = "Mysuru",
+            distance = "120 km",
+            duration = "3 hrs",
+            meetingPoint = "Mysuru Ring Road Junction"
         )
     )
 
@@ -278,14 +422,12 @@ object LocalMockData {
             PopularDestination("Araku Valley", "Eastern ghats & scenic valley curves", R.drawable.img_araku)
         ),
         recommendedRides = listOf(
-            RecommendedRide("Chennai → Pondicherry", "Nov 8", "160 km", 2500, "4/6 riders", "1", "Pondicherry", "Chennai", "3.5 hrs", "ECR Toll Gate", "Pondicherry Coastal Cruise"),
-            RecommendedRide("Vellore → Yelagiri", "Nov 14", "90 km", 1800, "2/5 riders", "2", "Yelagiri", "Vellore", "2.5 hrs", "Vellore New Bus Stand", "Yelagiri Hills & Sunrise Run"),
-            RecommendedRide("Coimbatore → Ooty", "Nov 20", "85 km", 4500, "5/6 riders", "3", "Ooty", "Coimbatore", "3 hrs", "Mettupalayam Junction", "Ooty Mountain Pass Tour")
+            RecommendedRide("Coimbatore → Ooty", "Nov 20 - 22, 2026", "85 km", 4500, "5 / 6 riders", "3", "Ooty", "Coimbatore", "3 hrs", "Mettupalayam Junction", "Ooty Mountain Pass Tour"),
+            RecommendedRide("Mysuru → Coorg", "Dec 12 - 14, 2026", "120 km", 3500, "4 / 6 riders", "6", "Coorg", "Mysuru", "3 hrs", "Mysuru Ring Road", "Coorg Coffee Estate Tour"),
+            RecommendedRide("Madurai → Kodaikanal", "Dec 22 - 24, 2026", "120 km", 4000, "3 / 5 riders", "10", "Kodaikanal", "Madurai", "3.5 hrs", "Mattuthavani", "Kodaikanal Pine Ridge Trail"),
+            RecommendedRide("Chennai → Pondicherry", "Dec 15 - 16, 2026", "160 km", 2500, "4 / 6 riders", "1", "Pondicherry", "Chennai", "3.5 hrs", "Mahabalipuram Toll", "Pondicherry Coastal Cruise"),
+            RecommendedRide("Hassan → Chikmagalur", "Dec 6 - 8, 2026", "80 km", 3800, "3 / 6 riders", "5", "Chikmagalur", "Hassan", "2 hrs", "Hassan Bypass", "Chikmagalur Peak Expedition")
         ),
-        nearbyRiders = listOf(
-            NearbyRiderItem("Arjun Kumar", "5 yrs exp • Himalayan 450", "Pondicherry", R.drawable.ic_avatar_1, "1", "Nov 8-9", "160 km", "3.5 hrs", 2500, "Chennai", "ECR Toll Gate", "4 / 6", "Pondicherry Coastal Cruise"),
-            NearbyRiderItem("Meera Rao", "3 yrs exp • KTM 390", "Yelagiri", R.drawable.ic_avatar_2, "2", "Nov 14-15", "90 km", "2.5 hrs", 1800, "Vellore", "Vellore New Bus Stand", "2 / 5", "Yelagiri Sunrise Run"),
-            NearbyRiderItem("Karthik Raja", "7 yrs exp • BMW G310", "Ooty", R.drawable.ic_avatar_3, "3", "Nov 20-22", "85 km", "3 hrs", 4500, "Coimbatore", "Mettupalayam Junction", "5 / 6", "Ooty Mountain Tour")
-        )
+        nearbyRiders = emptyList()
     )
 }

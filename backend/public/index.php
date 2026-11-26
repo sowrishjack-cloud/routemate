@@ -51,7 +51,10 @@ if (file_exists($envFile)) {
 
 // 4. Global Exception Handler
 set_exception_handler(function (Throwable $e) {
-    \RouteMate\Helpers\Response::error('Server Error: ' . $e->getMessage(), 500);
+    error_log("UNCAUGHT EXCEPTION in index.php: " . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine() . "\n" . $e->getTraceAsString());
+    $debug = filter_var($_ENV['APP_DEBUG'] ?? getenv('APP_DEBUG') ?? false, FILTER_VALIDATE_BOOLEAN);
+    $msg = $debug ? ('Server Error: ' . $e->getMessage()) : 'An internal server error occurred';
+    \RouteMate\Helpers\Response::error($msg, 500);
 });
 
 // 5. Handle CORS
@@ -140,6 +143,10 @@ if ($requestMethod === 'POST' && $path === 'api/auth/logout') {
     (new \RouteMate\Controllers\AuthController())->logout();
 }
 
+if ($requestMethod === 'POST' && $path === 'api/auth/refresh') {
+    (new \RouteMate\Controllers\AuthController())->refresh();
+}
+
 // --- PROFILE ROUTES ---
 if ($requestMethod === 'GET' && $path === 'api/profile') {
     (new \RouteMate\Controllers\ProfileController())->getProfile();
@@ -154,7 +161,7 @@ if ($requestMethod === 'POST' && ($path === 'api/profile/photo' || $path === 'ap
 }
 
 // --- HOME FEED ROUTE (For Android) ---
-if ($requestMethod === 'GET' && $path === 'api/home') {
+if ($requestMethod === 'GET' && ($path === 'api/home' || $path === 'api/home/feed')) {
     (new \RouteMate\Controllers\HomeController())->getFeed();
 }
 
@@ -237,8 +244,24 @@ if ($requestMethod === 'POST' && preg_match('#^api/trips/(\d+)/stop-sharing$#', 
     (new \RouteMate\Controllers\TripController())->stopLocationSharing((int)$matches[1]);
 }
 
-if ($requestMethod === 'PUT' && preg_match('#^api/trips/(\d+)/meeting-point$#', $path, $matches)) {
+if ($requestMethod === 'GET' && preg_match('#^api/trips/(\d+)/meeting-point$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TripController())->getMeetingPoint((int)$matches[1]);
+}
+
+if (($requestMethod === 'PUT' || $requestMethod === 'POST') && preg_match('#^api/trips/(\d+)/meeting-point$#', $path, $matches)) {
     (new \RouteMate\Controllers\TripController())->updateMeetingPoint((int)$matches[1]);
+}
+
+if ($requestMethod === 'DELETE' && preg_match('#^api/trips/(\d+)/meeting-point$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TripController())->deleteMeetingPoint((int)$matches[1]);
+}
+
+if (($requestMethod === 'PUT' || $requestMethod === 'POST') && preg_match('#^api/trips/(\d+)/meeting-point/respond$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TripController())->respondToMeetingPoint((int)$matches[1]);
+}
+
+if (($requestMethod === 'PUT' || $requestMethod === 'POST') && preg_match('#^api/trips/(\d+)/phase$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TripController())->updateTripPhase((int)$matches[1]);
 }
 
 // --- TEAMS ROUTES ---
@@ -264,6 +287,30 @@ if ($requestMethod === 'GET' && preg_match('#^api/teams/(\d+)/members$#', $path,
 
 if ($requestMethod === 'POST' && preg_match('#^api/teams/(\d+)/join$#', $path, $matches)) {
     (new \RouteMate\Controllers\TeamController())->join((int)$matches[1]);
+}
+
+if ($requestMethod === 'POST' && preg_match('#^api/teams/(\d+)/leave$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->leave((int)$matches[1]);
+}
+
+if ($requestMethod === 'GET' && preg_match('#^api/teams/(\d+)/meeting-point$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->getMeetingPoint((int)$matches[1]);
+}
+
+if (($requestMethod === 'PUT' || $requestMethod === 'POST') && preg_match('#^api/teams/(\d+)/meeting-point$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->updateMeetingPoint((int)$matches[1]);
+}
+
+if ($requestMethod === 'POST' && preg_match('#^api/teams/(\d+)/locations$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->updateLocation((int)$matches[1]);
+}
+
+if ($requestMethod === 'GET' && preg_match('#^api/teams/(\d+)/locations$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->getLiveLocations((int)$matches[1]);
+}
+
+if ($requestMethod === 'POST' && preg_match('#^api/teams/(\d+)/location-sharing/stop$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->stopLocationSharing((int)$matches[1]);
 }
 
 // --- JOIN REQUESTS ROUTES (Approval / Rejection) ---
@@ -417,6 +464,14 @@ if (($requestMethod === 'DELETE' && (preg_match('#^api/rider-requests/connection
     (new \RouteMate\Controllers\RideRequestController())->disconnect((int)$matches[1]);
 }
 
+if ($requestMethod === 'GET' && (preg_match('#^api/rider-requests/connections/(\d+)/meeting-point$#', $path, $matches) || preg_match('#^api/ride-connections/(\d+)/meeting-point$#', $path, $matches))) {
+    (new \RouteMate\Controllers\RideRequestController())->getMeetingPoint((int)$matches[1]);
+}
+
+if (($requestMethod === 'PUT' || $requestMethod === 'POST') && (preg_match('#^api/rider-requests/connections/(\d+)/meeting-point$#', $path, $matches) || preg_match('#^api/ride-connections/(\d+)/meeting-point$#', $path, $matches))) {
+    (new \RouteMate\Controllers\RideRequestController())->updateMeetingPoint((int)$matches[1]);
+}
+
 if ($requestMethod === 'GET' && (preg_match('#^api/rider-requests/(\d+)$#', $path, $matches) || preg_match('#^api/ride-requests/(\d+)$#', $path, $matches))) {
     (new \RouteMate\Controllers\RideRequestController())->getDetails((int)$matches[1]);
 }
@@ -497,6 +552,10 @@ if ($requestMethod === 'GET' && $path === 'api/ai/history') {
 
 if ($requestMethod === 'DELETE' && preg_match('#^api/ai/history/(\d+)$#', $path, $matches)) {
     (new \RouteMate\Controllers\AiController())->deleteHistory((int)$matches[1]);
+}
+
+if ($requestMethod === 'POST' && $path === 'api/ai/feedback') {
+    (new \RouteMate\Controllers\AiController())->feedback();
 }
 
 // 8. 404 Not Found

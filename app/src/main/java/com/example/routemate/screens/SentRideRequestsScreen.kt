@@ -149,6 +149,32 @@ fun SentRideRequestsScreen(
                 ) {
                     CircularProgressIndicator(color = Cyan)
                 }
+            } else if (uiState.errorMessage != null && uiState.sentRequests.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = if (isDark) DarkSurface else Color.White)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(44.dp))
+                            Text("Unable to Load Sent Requests", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = if (isDark) DarkTextPrimary else DeepNavy)
+                            Text(uiState.errorMessage ?: "Please check your connection.", fontSize = 13.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
+                            Button(onClick = { viewModel.loadSentRequests() }, colors = ButtonDefaults.buttonColors(containerColor = if (isDark) Cyan else OceanBlue)) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Retry", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             } else if (uiState.sentRequests.isEmpty()) {
                 Box(
                     modifier = Modifier

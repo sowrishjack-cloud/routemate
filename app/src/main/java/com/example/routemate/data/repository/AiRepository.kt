@@ -4,10 +4,24 @@ import com.example.routemate.data.remote.*
 
 class AiRepository {
 
-    suspend fun askAi(query: String, conversationId: Int? = null): Result<AiAskResponseData> {
+    suspend fun askAi(
+        query: String,
+        conversationId: Int? = null,
+        currentLat: Double? = null,
+        currentLng: Double? = null,
+        currentCity: String? = null
+    ): Result<AiAskResponseData> {
         return try {
             val apiService = RetrofitClient.getApiService()
-            val response = apiService.askAi(AiAskRequest(query = query, conversationId = conversationId))
+            val response = apiService.askAi(
+                AiAskRequest(
+                    query = query,
+                    conversationId = conversationId,
+                    currentLat = currentLat,
+                    currentLng = currentLng,
+                    currentCity = currentCity
+                )
+            )
             if (response.isSuccess && response.data != null) {
                 NetworkStateHolder.markOnline()
                 Result.success(response.data)
@@ -150,6 +164,29 @@ class AiRepository {
             }
         } catch (e: Exception) {
             Result.success(emptyList())
+        }
+    }
+
+    suspend fun submitFeedback(
+        rating: String,
+        messageId: Int? = null,
+        conversationId: Int? = null,
+        comment: String? = null
+    ): Result<Map<String, Any>> {
+        return try {
+            val apiService = RetrofitClient.getApiService()
+            val params = mutableMapOf<String, Any?>("rating" to rating)
+            messageId?.let { params["message_id"] = it }
+            conversationId?.let { params["conversation_id"] = it }
+            comment?.let { params["comment"] = it }
+            val response = apiService.submitAiFeedback(params)
+            if (response.isSuccess && response.data != null) {
+                Result.success(response.data)
+            } else {
+                Result.failure(Exception(response.message ?: "Failed to submit feedback"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Network error submitting feedback", e))
         }
     }
 

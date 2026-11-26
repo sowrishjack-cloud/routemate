@@ -44,7 +44,8 @@ class TeamRepository {
                         distance = dto.safeDistance,
                         duration = dto.safeDuration,
                         meetingPoint = dto.safeMeetingPoint,
-                        leaderIsVerified = dto.leaderIsVerified
+                        leaderIsVerified = dto.leaderIsVerified,
+                        leaderId = dto.leaderId ?: 0
                     )
                 }
                 NetworkStateHolder.markOnline()
@@ -71,7 +72,15 @@ class TeamRepository {
                 Result.failure(Exception(response.message ?: "Failed to join team"))
             }
         } catch (e: Exception) {
-            Result.failure(Exception(e.localizedMessage ?: "Server unreachable: Could not join team", e))
+            val parsedMsg = if (e is retrofit2.HttpException) {
+                try {
+                    val errJson = e.response()?.errorBody()?.string()
+                    if (!errJson.isNullOrBlank()) {
+                        org.json.JSONObject(errJson).optString("message", "").takeIf { it.isNotBlank() }
+                    } else null
+                } catch (_: Throwable) { null }
+            } else null
+            Result.failure(Exception(parsedMsg ?: e.localizedMessage ?: "Server unreachable: Could not join team", e))
         }
     }
 }

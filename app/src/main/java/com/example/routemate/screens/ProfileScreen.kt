@@ -77,8 +77,8 @@ fun ProfileScreen(
     val reviewsState by reviewsViewModel.uiState.collectAsState()
     val emergencyState by emergencyViewModel.uiState.collectAsState()
 
-    val currentUserId = remember { sessionManager.getUserId() }
-    val currentUserName = remember { sessionManager.getUserName() ?: "Arjun Kumar" }
+    val currentUserId = sessionManager.getUserId()
+    val currentUserName = state.fullName.ifBlank { sessionManager.getUserName() ?: "Rider" }
 
     val isDark = AppSettingsState.isDarkMode
     var showServerConfig by remember { mutableStateOf(false) }
@@ -971,76 +971,7 @@ fun ProfileScreen(
             }
         }
 
-        // Section 5: App Theme & Display Preference (Synced to MySQL users.theme_preference)
-        SectionCard(title = "Theme & Display Preferences") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Dark Mode Theme",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = DeepNavy
-                    )
-                    Text(
-                        if (isDark) "Dark theme enabled (synced to MySQL)" else "Light theme active (synced to MySQL)",
-                        fontSize = 12.sp,
-                        color = if (isDark) DarkTextSecondary else Color.Gray
-                    )
-                }
-
-                Switch(
-                    checked = isDark,
-                    onCheckedChange = { checked ->
-                        AppSettingsState.isDarkMode = checked
-                        viewModel.updateThemePreference(if (checked) "dark" else "light")
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = Cyan
-                    )
-                )
-            }
-        }
-
-        // Section 6: Backend Server Connection
-        SectionCard(title = "Backend Server Connection") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "REST API Target URL",
-                        fontSize = 12.sp,
-                        color = if (isDark) DarkTextSecondary else Color.Gray
-                    )
-                    Text(
-                        ApiConstants.BASE_URL,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = DeepNavy
-                    )
-                }
-
-                Button(
-                    onClick = { showServerConfig = true },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Change", fontSize = 12.sp)
-                }
-            }
-        }
-
-        // Section 6: Account Session & Logout
+        // Section 5: Account Session & Logout
         OutlinedButton(
             onClick = { showLogoutConfirm = true },
             modifier = Modifier.fillMaxWidth().height(48.dp),

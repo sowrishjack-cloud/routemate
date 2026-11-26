@@ -43,11 +43,20 @@ class HomeViewModel(
             val result = repository.getHomeFeed()
             result.fold(
                 onSuccess = { data ->
+                    val uniqueRecommended = data.recommendedRides.distinctBy {
+                        val dest = it.destination.trim().lowercase()
+                        val start = it.startingPoint.trim().lowercase()
+                        val route = it.route.trim().lowercase()
+                        if (dest.isNotBlank()) "$start->$dest" else route
+                    }
+                    val uniqueRiders = data.nearbyRiders.distinctBy { it.id.ifBlank { it.name.trim().lowercase() } }
+                    val uniqueDestinations = data.destinations.distinctBy { it.name.trim().lowercase() }
+
                     _uiState.update {
                         it.copy(
-                            destinations = data.destinations,
-                            recommendedRides = data.recommendedRides,
-                            nearbyRiders = data.nearbyRiders,
+                            destinations = uniqueDestinations,
+                            recommendedRides = uniqueRecommended,
+                            nearbyRiders = uniqueRiders,
                             isLoading = false,
                             errorMessage = null
                         )
@@ -111,6 +120,45 @@ class HomeViewModel(
                             errorMessage = error.localizedMessage ?: "Failed to save trip to MySQL"
                         )
                     }
+                }
+            )
+        }
+    }
+
+    fun sendConnectionRequest(
+        rider: NearbyRiderItem,
+        rideRequestRepository: com.example.routemate.data.repository.RideRequestRepository = com.example.routemate.data.repository.RideRequestRepository(),
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        val receiverId = rider.id.toIntOrNull() ?: return
+        viewModelScope.launch {
+            val res = rideRequestRepository.createRideRequest(
+                receiverId = receiverId,
+                startLocation = rider.startingPoint.ifBlank { "Chennai" },
+                destination = rider.destination?.ifBlank { "Scenic Route" } ?: "Scenic Route",
+                travelDate = rider.dates.ifBlank { "Upcoming Weekend" },
+                proposedBudget = if (rider.budget > 0) rider.budget else 2500,
+                message = "Hi ${rider.name}! Let's connect and ride together on RouteMate.",
+                tripId = rider.tripId.toIntOrNull()
+            )
+            res.fold(
+                onSuccess = {
+                    markRiderStatus(rider.id, "pending")
+                    onSuccess()
+                },
+                onFailure = { err ->
+                    onError(err.message ?: "Failed to send connection request")
+                }
+            )
+        }
+    }
+
+    fun markRiderStatus(riderId: String, status: String) {
+        _uiState.update { state ->
+            state.copy(
+                nearbyRiders = state.nearbyRiders.map {
+                    if (it.id == riderId) it.copy(connectionStatus = status) else it
                 }
             )
         }

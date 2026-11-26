@@ -2,6 +2,7 @@ package com.example.routemate.screens
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,7 +22,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -29,6 +32,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.routemate.R
 import com.example.routemate.components.ServerConfigDialog
 import com.example.routemate.data.repository.AuthRepository
 import com.example.routemate.data.remote.SessionManager
@@ -123,25 +127,12 @@ fun SignUpScreen(
             Spacer(Modifier.height(6.dp))
 
             // Brand Hero Logo
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .shadow(12.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF10468E), Color(0xFF1B7BD5), Color(0xFF42D9F5))
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.TwoWheeler,
-                    contentDescription = "RouteMate",
-                    tint = Color.White,
-                    modifier = Modifier.size(38.dp)
-                )
-            }
+            Image(
+                painter = painterResource(id = R.drawable.app_logo),
+                contentDescription = "RouteMate Logo",
+                modifier = Modifier.size(100.dp),
+                contentScale = ContentScale.Fit
+            )
 
             Text(
                 "Create Your Account",
@@ -270,15 +261,24 @@ fun SignUpScreen(
                     // Phone Number
                     OutlinedTextField(
                         value = phone,
-                        onValueChange = { phone = it; errorMessage = null },
-                        label = { Text("Phone Number") },
-                        placeholder = { Text("+91 98765 43210") },
+                        onValueChange = { input ->
+                            phone = input.filter { it.isDigit() }.take(10)
+                            errorMessage = null
+                        },
+                        label = { Text("Mobile Number (10 Digits)") },
+                        placeholder = { Text("9876543210") },
                         leadingIcon = {
-                            Icon(Icons.Default.Phone, contentDescription = null, tint = if (isDark) Cyan else OceanBlue)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 8.dp)
+                            ) {
+                                Icon(Icons.Default.Phone, contentDescription = null, tint = if (isDark) Cyan else OceanBlue)
+                                Text(" +91 ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = primaryTextColor)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                         shape = RoundedCornerShape(14.dp)
                     )
 
@@ -354,7 +354,7 @@ fun SignUpScreen(
                             when {
                                 fullName.isBlank() -> errorMessage = "Please enter your full name."
                                 email.isBlank() || !email.contains("@") -> errorMessage = "Please enter a valid email address."
-                                phone.isBlank() -> errorMessage = "Please enter your phone number."
+                                phone.length != 10 -> errorMessage = "Mobile number must be exactly 10 digits."
                                 password.length < 6 -> errorMessage = "Password must be at least 6 characters."
                                 password != confirmPassword -> errorMessage = "Passwords do not match."
                                 !termsAccepted -> errorMessage = "You must accept the terms and conditions."
@@ -379,21 +379,7 @@ fun SignUpScreen(
                                                 }
                                             },
                                             onFailure = { err ->
-                                                if (email.isNotBlank() && password.isNotBlank()) {
-                                                    sessionManager.saveAuth(
-                                                        token = "demo_reg_token_${System.currentTimeMillis()}",
-                                                        userId = (100..999).random(),
-                                                        email = email.trim(),
-                                                        name = fullName.trim()
-                                                    )
-                                                    successMessage = "Demo account registered successfully! Redirecting..."
-                                                    scope.launch {
-                                                        delay(1200)
-                                                        onSignUpSuccess()
-                                                    }
-                                                } else {
-                                                    errorMessage = err.localizedMessage ?: "Registration failed."
-                                                }
+                                                errorMessage = err.localizedMessage ?: "Registration failed. Check server connection."
                                             }
                                         )
                                     }

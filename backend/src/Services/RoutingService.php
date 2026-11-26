@@ -78,11 +78,24 @@ class RoutingService {
             
             // Format duration string (e.g. "8 hrs 15 mins")
             $hours = (int)floor($durationSeconds / 3600);
-            $minutes = (int)round(($durationSeconds % 3600) / 60);
+            $minutes = (int)round(fmod($durationSeconds, 3600) / 60);
             $durationFormatted = ($hours > 0 ? "{$hours} hr" . ($hours > 1 ? 's ' : ' ') : '') . "{$minutes} min";
 
             // Extract coordinates [[lon, lat], ...]
             $coordinates = $r['geometry']['coordinates'] ?? [];
+
+            // Downsample coordinates so payloads stay lean and lightning fast (~30 KB vs 1.2 MB)
+            if (count($coordinates) > 300) {
+                $step = (int)ceil(count($coordinates) / 250);
+                $sampled = [];
+                for ($i = 0; $i < count($coordinates); $i += $step) {
+                    $sampled[] = $coordinates[$i];
+                }
+                if (end($sampled) !== end($coordinates)) {
+                    $sampled[] = end($coordinates);
+                }
+                $coordinates = $sampled;
+            }
             
             // Extract waypoints/step summaries
             $summary = '';

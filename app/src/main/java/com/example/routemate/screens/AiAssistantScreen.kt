@@ -1,10 +1,21 @@
 package com.example.routemate.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import java.util.Locale
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,10 +39,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -52,15 +66,20 @@ fun AiAssistantScreen(
     onViewPlan: (GeneratedTripPlanDto) -> Unit = {},
     onOpenMatchScreen: () -> Unit = {},
     onStartNavigation: ((String, String) -> Unit)? = null,
+    onOpenEmergencySos: () -> Unit = {},
+    onOpenDiscoverDestinations: () -> Unit = {},
     viewModel: AiAssistantViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val isDark = AppSettingsState.isDarkMode
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val isImeVisible = imeBottom > 0
 
-    // Auto-scroll to latest message
-    LaunchedEffect(uiState.messages.size) {
+    // Auto-scroll to latest message when new message arrives or keyboard opens
+    LaunchedEffect(isImeVisible, uiState.messages.size) {
         if (uiState.messages.isNotEmpty()) {
             listState.animateScrollToItem(uiState.messages.size - 1)
         }
@@ -71,35 +90,46 @@ fun AiAssistantScreen(
     val textColor = if (isDark) Color.White else DeepNavy
 
     Scaffold(
+        contentWindowInsets = WindowInsets.statusBars,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Text(
                                 text = "RouteMate AI Assistant",
-                                fontSize = 18.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = RoundedCornerShape(4.dp),
                                 color = Cyan.copy(alpha = 0.25f)
                             ) {
                                 Text(
                                     text = "LIVE",
-                                    fontSize = 10.sp,
+                                    fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Cyan,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }
                         }
                         Text(
                             text = "Smart Motorcycle Travel & Corridor Advisor",
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.8f)
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -133,52 +163,143 @@ fun AiAssistantScreen(
                 )
             )
         },
+        bottomBar = {
+            // Bottom Input Row - securely anchored above soft keyboard & navigation bar
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding(),
+                color = if (isDark) DarkSurface else Color.White,
+                shadowElevation = 8.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = uiState.currentQuery,
+                        onValueChange = { viewModel.onQueryChange(it) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 46.dp, max = 120.dp),
+                        placeholder = {
+                            Text(
+                                text = "Ask AI (e.g. Places to visit, fuel math...)",
+                                fontSize = 13.sp,
+                                color = Color.Gray
+                            )
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Cyan,
+                            unfocusedBorderColor = if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1),
+                            focusedContainerColor = if (isDark) DarkBackground else IceBlue.copy(alpha = 0.4f),
+                            unfocusedContainerColor = if (isDark) DarkBackground else IceBlue.copy(alpha = 0.2f),
+                            focusedTextColor = textColor,
+                            unfocusedTextColor = textColor
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                viewModel.sendQuery()
+                            }
+                        ),
+                        maxLines = 4
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    IconButton(
+                        onClick = {
+                            viewModel.sendQuery()
+                        },
+                        enabled = uiState.currentQuery.isNotBlank() && !uiState.isLoading,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (uiState.currentQuery.isNotBlank() && !uiState.isLoading)
+                                    Brush.horizontalGradient(listOf(OceanBlue, Cyan))
+                                else
+                                    Brush.horizontalGradient(listOf(Color.Gray, Color.LightGray))
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
+        },
         containerColor = screenBg
     ) { paddingValues ->
-        Column(
+        // Messages Stream with Header Shortcuts & Suggestions inside LazyColumn
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .imePadding() // Essential: software keyboard smoothly slides without covering input!
+                .padding(horizontal = 12.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    focusManager.clearFocus()
+                },
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(vertical = 8.dp)
         ) {
             // Feature Shortcuts Quick Bar
-            FeatureShortcutsBar(
-                isDark = isDark,
-                onOpenTripPlanner = onOpenTripPlanner,
-                onOpenSavedPlans = onOpenSavedPlans,
-                onAskChecklist = { viewModel.sendQuery("What is the pre-ride safety checklist for motorcycle travel?") },
-                onAskWeather = { viewModel.sendQuery("Best places to travel this season") }
-            )
+            item(key = "header_shortcuts") {
+                FeatureShortcutsBar(
+                    isDark = isDark,
+                    onOpenTripPlanner = onOpenTripPlanner,
+                    onOpenSavedPlans = onOpenSavedPlans,
+                    onAskChecklist = { viewModel.sendQuery("What is the pre-ride safety checklist for motorcycle travel?") },
+                    onAskWeather = { viewModel.sendQuery("Best places to travel this season") }
+                )
+            }
 
             // Dynamic Contextual Suggestions Carousel
             if (uiState.suggestions.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(uiState.suggestions) { item ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isDark) DarkSurface else Color.White,
-                            border = BorderStroke(1.dp, Cyan.copy(alpha = 0.4f)),
-                            modifier = Modifier.clickable {
-                                viewModel.sendQuery(item.safeQuery)
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                item(key = "header_suggestions") {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(uiState.suggestions) { item ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isDark) DarkSurface else Color.White,
+                                border = BorderStroke(1.dp, Cyan.copy(alpha = 0.4f)),
+                                modifier = Modifier.clickable {
+                                    viewModel.sendQuery(item.safeQuery)
+                                }
                             ) {
-                                Text(text = item.safeIcon, fontSize = 13.sp)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = item.safeTitle,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (isDark) Cyan else OceanBlue
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(text = item.safeIcon, fontSize = 13.sp)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = item.safeTitle,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isDark) Cyan else OceanBlue
+                                    )
+                                }
                             }
                         }
                     }
@@ -186,176 +307,87 @@ fun AiAssistantScreen(
             }
 
             // Error banner if any
-            AnimatedVisibility(visible = uiState.errorMessage != null) {
-                uiState.errorMessage?.let { error ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE)),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            if (uiState.errorMessage != null) {
+                item(key = "header_error") {
+                    uiState.errorMessage?.let { error ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE)),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = Color(0xFFC62828),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = error,
-                                color = Color(0xFFC62828),
-                                fontSize = 12.sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            TextButton(
-                                onClick = { viewModel.retryQuery() },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFC62828))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Messages Stream
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(vertical = 10.dp)
-            ) {
-                items(uiState.messages) { msg ->
-                    ChatBubbleItem(
-                        item = msg,
-                        isDark = isDark,
-                        onViewPlan = onViewPlan,
-                        onToggleStop = { stopId -> viewModel.toggleRouteStop(msg.id, stopId) },
-                        onExecuteAction = { action ->
-                            when (action.actionType) {
-                                "MAP", "VIEW_MAP" -> {
-                                    msg.planPayload?.let { onViewPlan(it) } ?: onOpenTripPlanner()
-                                }
-                                "NAVIGATE" -> {
-                                    val origin = msg.planPayload?.summary?.safeOrigin ?: "Chennai"
-                                    val dest = msg.planPayload?.summary?.safeDestination ?: "Ooty"
-                                    if (onStartNavigation != null) {
-                                        onStartNavigation(origin, dest)
-                                    } else {
-                                        onOpenTripPlanner()
-                                    }
-                                }
-                                "FIND_RIDERS" -> onOpenMatchScreen()
-                                "STOPS" -> viewModel.sendQuery("What places can I visit along the way?")
-                                "SEASONAL" -> viewModel.sendQuery("Best places to travel this season")
-                                "CHECKLIST" -> viewModel.sendQuery("Show pre-ride safety inspection checklist")
-                                "PLANNER" -> onOpenTripPlanner()
-                                "SAVE_TRIP" -> {
-                                    // Feedback message
-                                    viewModel.sendQuery("Save this trip itinerary")
-                                }
-                                else -> viewModel.sendQuery(action.label)
-                            }
-                        },
-                        onRetry = { viewModel.retryQuery() }
-                    )
-                }
-
-                if (uiState.isLoading) {
-                    item {
-                        AssistantTypingIndicator(isDark = isDark)
-                    }
-                }
-            }
-
-            // Bottom Input Row
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = if (isDark) DarkSurface else Color.White,
-                shadowElevation = 8.dp
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = uiState.currentQuery,
-                            onValueChange = { viewModel.onQueryChange(it) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp, max = 120.dp),
-                            placeholder = {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = Color(0xFFC62828),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Ask AI (e.g. Places to visit on the way, fuel math...)",
-                                    fontSize = 13.sp,
-                                    color = Color.Gray
+                                    text = error,
+                                    color = Color(0xFFC62828),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f)
                                 )
-                            },
-                            shape = RoundedCornerShape(24.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Cyan,
-                                unfocusedBorderColor = if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1),
-                                focusedTextColor = textColor,
-                                unfocusedTextColor = textColor
-                            ),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                    focusManager.clearFocus()
-                                    viewModel.sendQuery()
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TextButton(
+                                    onClick = { viewModel.retryQuery() },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFC62828))
                                 }
-                            ),
-                            maxLines = 4
-                        )
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                viewModel.sendQuery()
-                            },
-                            enabled = uiState.currentQuery.isNotBlank() && !uiState.isLoading,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (uiState.currentQuery.isNotBlank() && !uiState.isLoading)
-                                        Brush.horizontalGradient(listOf(OceanBlue, Cyan))
-                                    else
-                                        Brush.horizontalGradient(listOf(Color.Gray, Color.LightGray))
-                                )
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            }
                         }
                     }
+                }
+            }
 
-                    // OpenStreetMap & Open-Meteo Attribution
-                    Text(
-                        text = "Data © OpenStreetMap contributors, OSRM & Open-Meteo • RouteMate AI Engine",
-                        fontSize = 10.sp,
-                        color = Color.Gray,
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(bottom = 6.dp)
-                    )
+            // Chat Messages
+            items(uiState.messages, key = { it.id }) { msg ->
+                ChatBubbleItem(
+                    item = msg,
+                    isDark = isDark,
+                    onViewPlan = onViewPlan,
+                    onToggleStop = { stopId -> viewModel.toggleRouteStop(msg.id, stopId) },
+                    onExecuteAction = { action ->
+                        when (action.actionType) {
+                            "MAP", "VIEW_MAP" -> {
+                                msg.planPayload?.let { onViewPlan(it) } ?: onOpenTripPlanner()
+                            }
+                            "NAVIGATE" -> {
+                                val origin = msg.planPayload?.summary?.safeOrigin ?: "Chennai"
+                                val dest = msg.planPayload?.summary?.safeDestination ?: "Ooty"
+                                if (onStartNavigation != null) {
+                                    onStartNavigation(origin, dest)
+                                } else {
+                                    onOpenTripPlanner()
+                                }
+                            }
+                            "FIND_RIDERS" -> onOpenMatchScreen()
+                            "STOPS" -> viewModel.sendQuery("What places can I visit along the way?")
+                            "SEASONAL" -> viewModel.sendQuery("Best places to travel this season")
+                            "CHECKLIST" -> viewModel.sendQuery("Show pre-ride safety inspection checklist")
+                            "PLANNER" -> onOpenTripPlanner()
+                            "SAVE_TRIP" -> {
+                                viewModel.sendQuery("Save this trip itinerary")
+                            }
+                            "SOS", "EMERGENCY_SOS" -> onOpenEmergencySos()
+                            "DESTINATION", "DISCOVER" -> onOpenDiscoverDestinations()
+                            else -> viewModel.sendQuery(action.label)
+                        }
+                    },
+                    onRetry = { viewModel.retryQuery() }
+                )
+            }
+
+            if (uiState.isLoading) {
+                item(key = "loading_indicator") {
+                    AssistantTypingIndicator(isDark = isDark)
                 }
             }
         }
@@ -373,7 +405,7 @@ private fun FeatureShortcutsBar(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {

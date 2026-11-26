@@ -7,14 +7,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,29 +33,27 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.routemate.BuildConfig
 import com.example.routemate.data.remote.*
 import com.example.routemate.data.repository.LiveNavigationRepository
-import com.example.routemate.models.AppSettingsState
+import com.example.routemate.models.*
 import com.example.routemate.services.LiveLocationHolder
 import com.example.routemate.services.RiderGpsData
 import com.example.routemate.services.RiderLocationService
 import com.example.routemate.ui.theme.*
-import com.example.routemate.utils.DynamicJoiningPointEngine
-import com.example.routemate.utils.DynamicJoiningPointResult
-import com.example.routemate.utils.JoiningStatus
 import com.example.routemate.utils.MotorcycleMarkerHelper
 import com.example.routemate.utils.RiderMarkerType
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import com.example.routemate.utils.RouteConvergenceEngine
+import com.example.routemate.viewmodel.LiveNavigationViewModel
 import kotlinx.coroutines.launch
-import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraPosition
@@ -82,6 +82,7 @@ enum class MapCameraMode {
 @Composable
 fun FullNavigationScreen(
     tripId: Int,
+    entryMode: NavigationEntryMode = NavigationEntryMode.MEETING_POINT,
     startingPointName: String = "",
     destinationName: String = "",
     meetingPointName: String = "",
@@ -95,37 +96,22 @@ fun FullNavigationScreen(
     val scope = rememberCoroutineScope()
     val isDark = AppSettingsState.isDarkMode
     val liveRepository = remember { LiveNavigationRepository() }
+    val navViewModel: LiveNavigationViewModel = viewModel()
+    val uiState by navViewModel.uiState.collectAsState()
+
+    val currentUserId = remember {
+        SessionManager.getInstanceOrNull()?.getUserId() ?: 1
+    }
 
     val gpsData by LiveLocationHolder.locationFlow.collectAsState()
 
-    var startCity by remember { mutableStateOf(startingPointName.ifBlank { "Chennai" }) }
-    var destCity by remember { mutableStateOf(destinationName.ifBlank { "Ooty" }) }
-    var intermediateStop by remember { mutableStateOf("") }
-
-    var dynamicJoiningPoint by remember { mutableStateOf<DynamicJoiningPointResult?>(null) }
-    var hasCalculatedJoiningPoint by remember { mutableStateOf(false) }
-    var noJoiningPointFound by remember { mutableStateOf(false) }
-    var lastJoiningCalculationTime by remember { mutableLongStateOf(0L) }
-    var lastJoiningPartnerCoords by remember { mutableStateOf<CoordinatesDto?>(null) }
-
-    var startCoords by remember { mutableStateOf(initialStartCoords) }
-    var destCoords by remember { mutableStateOf(initialDestCoords) }
-    var stopCoords by remember { mutableStateOf<CoordinatesDto?>(null) }
-
-    var routeResult by remember { mutableStateOf(initialRouteResult) }
-    var isLoadingRoute by remember { mutableStateOf(initialRouteResult == null) }
-    var routeError by remember { mutableStateOf<String?>(null) }
-
-    var isRerouting by remember { mutableStateOf(false) }
-    var lastRerouteTime by remember { mutableLongStateOf(0L) }
-
     var cameraMode by remember { mutableStateOf(MapCameraMode.VIEW_FULL_ROUTE) }
     var isSharingActive by remember { mutableStateOf(true) }
-    var connectedRiders by remember { mutableStateOf<List<LiveRiderLocationDto>>(emptyList()) }
     var activeMapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
-    var triggerFitCameraCounter by remember { mutableIntStateOf(0) }
+    var triggerFitCameraCounter by remember { mutableIntStateOf(1) }
+    var showRiderProgressSheet by remember { mutableStateOf(false) }
+    var tappedMarkerCallout by remember { mutableStateOf<String?>(null) }
 
-    var showChangeRouteDialog by remember { mutableStateOf(false) }
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -136,12 +122,9 @@ fun FullNavigationScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasPermission = granted
-        if (granted) {
-            safeStartLocationService(context, tripId)
-        }
+        if (granted) safeStartLocationService(context, tripId)
     }
 
-    // Start Location Service & Permissions
     LaunchedEffect(Unit) {
         if (!hasPermission) {
             permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -150,253 +133,148 @@ fun FullNavigationScreen(
         }
     }
 
-    // Geocode locations dynamically
-    LaunchedEffect(startCity, destCity, intermediateStop) {
-        if (startCoords == null || startCity != startingPointName) {
-            startCoords = DynamicRoutingEngine.geocodeLocation(startCity)
-        }
-        if (destCoords == null || destCity != destinationName) {
-            destCoords = DynamicRoutingEngine.geocodeLocation(destCity)
-        }
-        stopCoords = if (intermediateStop.isNotBlank()) DynamicRoutingEngine.geocodeLocation(intermediateStop) else null
+    LaunchedEffect(tripId, entryMode) {
+        navViewModel.initTrip(
+            tripId = tripId,
+            entryMode = entryMode,
+            startCity = startingPointName,
+            destCity = destinationName,
+            meetingPointName = meetingPointName,
+            initialStartCoords = initialStartCoords,
+            initialDestCoords = initialDestCoords,
+            initialRouteResult = initialRouteResult,
+            currentUserId = currentUserId
+        )
     }
 
-    // Fetch OSRM Road Route dynamically
-    val fetchRouteAction = remember(startCoords, destCoords, stopCoords) {
-        suspend {
-            val s = startCoords
-            val d = destCoords
-            if (s != null && d != null) {
-                isLoadingRoute = true
-                routeError = null
+    LaunchedEffect(gpsData) {
+        navViewModel.onGpsUpdated(gpsData)
+    }
 
-                val waypoints = mutableListOf<CoordinatesDto>()
-                waypoints.add(s)
-                stopCoords?.let { waypoints.add(it) }
-                waypoints.add(d)
-
-                val res = DynamicRoutingEngine.fetchOsrmRoadRoute(waypoints)
-                res.onSuccess { data ->
-                    routeResult = data
-                    isLoadingRoute = false
-                    triggerFitCameraCounter++
-                }.onFailure { err ->
-                    routeResult = null
-                    isLoadingRoute = false
-                    routeError = err.message ?: "Unable to calculate the actual road route. Please check your locations or try again."
-                }
-            }
+    // Re-fit camera when active route, phase, or rider count changes (unless user manually panned)
+    LaunchedEffect(uiState.activeRoute, uiState.tripPhase, uiState.riderProgressList.size) {
+        if (cameraMode == MapCameraMode.VIEW_FULL_ROUTE) {
+            triggerFitCameraCounter++
         }
     }
 
-    LaunchedEffect(startCoords, destCoords, stopCoords) {
-        if (routeResult == null || startCity != startingPointName || destCity != destinationName || intermediateStop.isNotBlank()) {
-            fetchRouteAction()
-        }
-    }
-
-    // Dynamic Route Deviation Detection & Auto-Reroute
-    LaunchedEffect(gpsData.latitude, gpsData.longitude, routeResult) {
-        val coords = routeResult?.coordinates ?: return@LaunchedEffect
-        if (gpsData.latitude == 0.0 || !gpsData.isGpsActive || coords.isEmpty()) return@LaunchedEffect
-
-        val now = System.currentTimeMillis()
-        if (now - lastRerouteTime < 15000L) return@LaunchedEffect
-
-        var minDistanceMeters = Float.MAX_VALUE
-        for (pt in coords) {
-            if (pt.size >= 2) {
-                val results = FloatArray(1)
-                android.location.Location.distanceBetween(
-                    gpsData.latitude, gpsData.longitude,
-                    pt[1], pt[0],
-                    results
-                )
-                if (results[0] < minDistanceMeters) {
-                    minDistanceMeters = results[0]
-                }
-            }
-        }
-
-        // If rider is more than 350 meters off the road route, recalculate
-        if (minDistanceMeters > 350f && minDistanceMeters < 50000f) {
-            lastRerouteTime = now
-            isRerouting = true
-            val curCoord = CoordinatesDto(gpsData.latitude, gpsData.longitude)
-            val dest = destCoords ?: CoordinatesDto(11.4102, 76.6950)
-            val rerouteResult = DynamicRoutingEngine.fetchOsrmRoadRoute(listOf(curCoord, dest))
-            rerouteResult.onSuccess { data ->
-                routeResult = data
-                isRerouting = false
-            }.onFailure {
-                isRerouting = false
-            }
-        }
-    }
-
-    // Dynamic On-Route Joining Point Calculation Action
-    val recalculateJoiningPointAction = remember(connectedRiders, gpsData.latitude, gpsData.longitude, destCoords) {
-        suspend {
-            if (connectedRiders.isNotEmpty() && destCoords != null) {
-                val userCoord = if (gpsData.latitude != 0.0 && gpsData.longitude != 0.0) {
-                    CoordinatesDto(gpsData.latitude, gpsData.longitude)
-                } else {
-                    startCoords ?: CoordinatesDto(13.0827, 80.2707)
-                }
-                val result = DynamicJoiningPointEngine.calculateDynamicJoiningPoint(
-                    userCoords = userCoord,
-                    userSpeed = gpsData.speedKmh,
-                    connectedRiders = connectedRiders,
-                    destinationCoords = destCoords!!,
-                    destinationName = destCity
-                )
-                if (result != null) {
-                    dynamicJoiningPoint = result
-                    hasCalculatedJoiningPoint = true
-                    noJoiningPointFound = (result.status == JoiningStatus.NO_CONVERGENCE)
-                    lastJoiningCalculationTime = System.currentTimeMillis()
-                    val p = connectedRiders.firstOrNull()
-                    if (p != null) lastJoiningPartnerCoords = CoordinatesDto(p.latitude, p.longitude)
-
-                    // Sync dynamic meeting point with backend
-                    liveRepository.updateMeetingPoint(
-                        tripId = tripId,
-                        meetingPoint = "${result.placeName}|${result.meetingCoords.lat},${result.meetingCoords.lon}"
-                    )
-                } else {
-                    noJoiningPointFound = true
-                }
-            } else {
-                dynamicJoiningPoint = null
-                hasCalculatedJoiningPoint = false
-                noJoiningPointFound = false
-            }
-        }
-    }
-
-    // Live Rider Sync Loop
-    LaunchedEffect(tripId) {
-        while (isActive) {
-            val res = liveRepository.getLiveRiderLocations(tripId)
-            res.onSuccess { data ->
-                connectedRiders = data.riders
-            }
-            delay(3000L)
-        }
-    }
-
-    // Dynamic Joining Point Trigger
-    LaunchedEffect(connectedRiders, destCoords) {
-        val now = System.currentTimeMillis()
-        val partner = connectedRiders.firstOrNull()
-        val partnerMovedSignificantly = partner != null && (lastJoiningPartnerCoords == null ||
-                DynamicJoiningPointEngine.computeDistanceMeters(
-                    lastJoiningPartnerCoords!!.lat, lastJoiningPartnerCoords!!.lon,
-                    partner.latitude, partner.longitude
-                ) > 250f)
-
-        if (connectedRiders.isNotEmpty() && (!hasCalculatedJoiningPoint || partnerMovedSignificantly || now - lastJoiningCalculationTime > 30000L)) {
-            recalculateJoiningPointAction()
-        } else if (connectedRiders.isEmpty()) {
-            dynamicJoiningPoint = null
-            hasCalculatedJoiningPoint = false
-            noJoiningPointFound = false
-        }
-    }
+    val mpState = uiState.meetingPointState
+    val meetingPoint = mpState.meetingPoint
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0F172A))
     ) {
-        // 1. FULL SCREEN MAP
+        // 1. FULL SCREEN MAPLIBRE MAP
         MapLibreNavView(
-            startCoords = startCoords,
-            destCoords = destCoords,
-            stopCoords = stopCoords,
-            startName = startCity,
-            destName = destCity,
-            stopName = intermediateStop,
-            routeGeometry = routeResult?.coordinates ?: emptyList(),
-            dynamicJoiningPoint = dynamicJoiningPoint,
+            startCoords = uiState.startCoords,
+            destCoords = uiState.destCoords,
+            startName = uiState.startCity,
+            destName = uiState.destCity,
+            entryMode = uiState.entryMode,
+            tripPhase = uiState.tripPhase,
+            phase1RiderRoutes = uiState.phase1RiderRoutes,
+            activeRouteGeometry = uiState.activeRoute?.coordinates ?: emptyList(),
+            dimmedPhase2Geometry = if (uiState.entryMode == NavigationEntryMode.MEETING_POINT && uiState.tripPhase == TripPhase.TO_MEETING_POINT) {
+                uiState.phase2Route?.coordinates ?: emptyList()
+            } else emptyList(),
+            meetingPoint = meetingPoint,
             currentGps = gpsData,
-            connectedRiders = connectedRiders,
+            riderProgressList = uiState.riderProgressList,
             cameraMode = cameraMode,
             triggerFitCounter = triggerFitCameraCounter,
+            onCameraModeChange = { mode -> cameraMode = mode },
+            onMapLongPress = { lat, lng -> navViewModel.onMapLongPressed(lat, lng) },
+            onMarkerTapped = { title, snippet ->
+                if (title.contains("Meeting Point", ignoreCase = true) || title.contains("Rider", ignoreCase = true)) {
+                    showRiderProgressSheet = true
+                }
+                tappedMarkerCallout = if (snippet.isNotBlank()) "$title — $snippet" else title
+            },
             onMapReady = { mapboxMap -> activeMapInstance = mapboxMap }
         )
 
-        // 2. TOP FLOATING APP BAR
-        Surface(
-            color = (if (isDark) DarkSurface else DeepNavy).copy(alpha = 0.94f),
-            shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
-            shadowElevation = 8.dp,
+        // 2. TOP FLOATING APP BAR + MEETING POINT CARD
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Surface(
+                color = (if (isDark) DarkSurface else DeepNavy).copy(alpha = 0.94f),
+                shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = onExitNavigation,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.15f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Exit Navigation", tint = Color.White)
-                        }
-
-                        Column {
-                            Text(
-                                text = "$startCity → $destCity",
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            IconButton(
+                                onClick = onExitNavigation,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.15f))
                             ) {
-                                Surface(
-                                    color = if (gpsData.isGpsActive) Color(0xFF10B981) else Color(0xFFEF4444),
-                                    shape = CircleShape
-                                ) {
-                                    Box(modifier = Modifier.size(8.dp))
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Exit", tint = Color.White)
+                            }
+
+                            Column {
+                                val titleText = when {
+                                    uiState.entryMode == NavigationEntryMode.DIRECT_TRIP ->
+                                        "Direct Trip: ${uiState.startCity} → ${uiState.destCity}"
+                                    uiState.tripPhase == TripPhase.TO_MEETING_POINT && meetingPoint != null ->
+                                        "Phase 1: Heading to ${meetingPoint.label}"
+                                    uiState.tripPhase == TripPhase.TO_DESTINATION && meetingPoint != null ->
+                                        "Phase 2: ${meetingPoint.label} → ${uiState.destCity}"
+                                    else -> "${uiState.startCity} → ${uiState.destCity}"
                                 }
                                 Text(
-                                    if (gpsData.isGpsActive) "LIVE GPS NAV • ${connectedRiders.size + 1} Riders" else "NO GPS FIX",
-                                    fontSize = 11.sp,
-                                    color = Cyan,
-                                    fontWeight = FontWeight.Bold
+                                    titleText,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.clickable { navViewModel.toggleDebugOverlay() }
+                                ) {
+                                    Surface(
+                                        color = if (gpsData.isGpsActive) Color(0xFF10B981) else Color(0xFFEF4444),
+                                        shape = CircleShape
+                                    ) {
+                                        Box(modifier = Modifier.size(8.dp))
+                                    }
+                                    val riderCount = uiState.totalTrackedRiders
+                                    Text(
+                                        when {
+                                            !hasPermission -> "PERMISSION DENIED"
+                                            !gpsData.isGpsActive -> "NO GPS FIX • $riderCount Riders"
+                                            else -> "LIVE GPS • $riderCount Riders"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = if (gpsData.isGpsActive) Cyan else Color(0xFFFCA5A5),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconButton(
-                            onClick = { showChangeRouteDialog = true },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.15f))
-                        ) {
-                            Icon(Icons.Default.AltRoute, contentDescription = "Edit Route", tint = Cyan)
                         }
 
                         Button(
@@ -425,249 +303,111 @@ fun FullNavigationScreen(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text(if (isSharingActive) "Stop Sharing" else "Share GPS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(if (isSharingActive) "Stop" else "Share", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                }
 
-                // Dynamic OSRM Disclaimer
-                Surface(
-                    color = Color.White.copy(alpha = 0.1f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        "ℹ️ OSRM Driving Directions: Road-level geometry for motorcycle navigation.",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-        }
+                    // MEETING POINT BAR (Only in MEETING_POINT mode)
+                    if (uiState.entryMode == NavigationEntryMode.MEETING_POINT) {
+                        MeetingPointTopCard(
+                            meetingPoint = meetingPoint,
+                            tripPhase = uiState.tripPhase,
+                            isComputingConvergence = mpState.isComputingConvergence,
+                            noNaturalMergeMessage = mpState.noNaturalMergeMessage,
+                            isMoveMode = mpState.isMoveModeActive,
+                            isReverseGeocoding = mpState.isReverseGeocoding,
+                            isSaving = mpState.isSaving,
+                            canModify = uiState.canModifyMeetingPoint,
+                            hasAccepted = uiState.hasCurrentUserAcceptedMp,
+                            onOpenPicker = { navViewModel.openPickerSheet() },
+                            onAccept = { navViewModel.respondToMeetingPoint(true) },
+                            onReject = { navViewModel.respondToMeetingPoint(false) },
+                            onEdit = { navViewModel.openEditLabelDialog() },
+                            onToggleMove = { navViewModel.toggleMoveMode() },
+                            onClear = { navViewModel.requestClearMeetingPoint() },
+                            onRecompute = { navViewModel.computeConvergenceMeetingPoint() }
+                        )
+                    }
 
-        // Rerouting Banner (when off-route detected)
-        if (isRerouting) {
-            Surface(
-                color = Color(0xFFD97706).copy(alpha = 0.95f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0xFFFBBF24)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 118.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                    Text("Off Route Detected • Recalculating...", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        // 2.2 DYNAMIC ON-ROUTE RIDER JOINING POINT CARD (ONLY IF 2+ RIDERS)
-        if (connectedRiders.isNotEmpty() && dynamicJoiningPoint != null && dynamicJoiningPoint?.status != JoiningStatus.NO_CONVERGENCE) {
-            val jp = dynamicJoiningPoint!!
-            Surface(
-                color = Color(0xFF0F172A).copy(alpha = 0.96f),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.5.dp, when (jp.status) {
-                    JoiningStatus.ALL_JOINED_RIDING_TOGETHER -> Color(0xFF10B981)
-                    JoiningStatus.RIDER_ARRIVED -> Color(0xFFF59E0B)
-                    else -> Color(0xFF8B5CF6)
-                }),
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = 16.dp)
-                    .padding(top = if (isRerouting) 168.dp else 118.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Header row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Stars,
-                                contentDescription = null,
-                                tint = when (jp.status) {
-                                    JoiningStatus.ALL_JOINED_RIDING_TOGETHER -> Color(0xFF10B981)
-                                    JoiningStatus.RIDER_ARRIVED -> Color(0xFFF59E0B)
-                                    else -> Color(0xFFA78BFA)
-                                },
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                "SUGGESTED RIDER JOINING POINT",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                        }
-
+                    // Optional Live Debug Overlay (tap "LIVE GPS • N Riders" to toggle)
+                    if (uiState.showDebugOverlay) {
                         Surface(
-                            color = when (jp.status) {
-                                JoiningStatus.ALL_JOINED_RIDING_TOGETHER -> Color(0xFF10B981).copy(alpha = 0.2f)
-                                JoiningStatus.RIDER_ARRIVED -> Color(0xFFF59E0B).copy(alpha = 0.2f)
-                                else -> Color(0xFF8B5CF6).copy(alpha = 0.2f)
-                            },
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                when (jp.status) {
-                                    JoiningStatus.ALL_JOINED_RIDING_TOGETHER -> "RIDING TOGETHER"
-                                    JoiningStatus.RIDER_ARRIVED -> "RIDER ARRIVED"
-                                    else -> "${jp.totalRiders} RIDERS"
-                                },
-                                color = when (jp.status) {
-                                    JoiningStatus.ALL_JOINED_RIDING_TOGETHER -> Color(0xFF10B981)
-                                    JoiningStatus.RIDER_ARRIVED -> Color(0xFFF59E0B)
-                                    else -> Color(0xFFA78BFA)
-                                },
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    // Landmark Name
-                    Text(
-                        jp.placeName,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-
-                    // Two Column Comparison
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        // User Column (Cyan)
-                        Column {
-                            Text("YOU (APPROACH)", fontSize = 10.sp, color = Cyan, fontWeight = FontWeight.Bold)
-                            Text(
-                                "${String.format("%.1f", jp.userDistanceKm)} km • ${jp.userEtaMinutes.toInt()} min",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                        }
-
-                        // Partner Column (Orange)
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("${jp.partnerName.uppercase()} (APPROACH)", fontSize = 10.sp, color = Color(0xFFFF9100), fontWeight = FontWeight.Bold)
-                            Text(
-                                "${String.format("%.1f", jp.partnerDistanceKm)} km • ${jp.partnerEtaMinutes.toInt()} min",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                        }
-                    }
-
-                    // Action Button: Confirm Riders Joined
-                    if (jp.status != JoiningStatus.ALL_JOINED_RIDING_TOGETHER) {
-                        Button(
-                            onClick = {
-                                dynamicJoiningPoint = jp.copy(status = JoiningStatus.ALL_JOINED_RIDING_TOGETHER)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (jp.status == JoiningStatus.RIDER_ARRIVED) Color(0xFF10B981) else Color(0xFF6366F1)
-                            ),
+                            color = Color.Black.copy(alpha = 0.7f),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(vertical = 6.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (jp.status == JoiningStatus.RIDER_ARRIVED) "Confirm Riders Joined (Within 250m)" else "Mark as Joined & Ride Together",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text(
+                                    "DEBUG: tripId=$tripId | tracked=${uiState.riderProgressList.size} | group=${uiState.connectedRiderCount} | phase=${uiState.tripPhase}",
+                                    color = Cyan,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                uiState.riderProgressList.forEach { r ->
+                                    Text(
+                                        "• ${r.name} (#${r.riderId}): ${r.state.name}, ${r.lastUpdate}, ${r.distanceToMeetingPoint.toInt()}m",
+                                        color = Color.White,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    tappedMarkerCallout?.let { callout ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(callout, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp).clickable { tappedMarkerCallout = null }
                             )
                         }
                     }
-                }
-            }
-        } else if (connectedRiders.isNotEmpty() && noJoiningPointFound) {
-            // Fallback banner when routes do not converge
-            Surface(
-                color = Color(0xFF7F1D1D).copy(alpha = 0.95f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFFEF4444)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = 16.dp)
-                    .padding(top = if (isRerouting) 168.dp else 118.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "No suitable joining point found along current routes.",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "Riders may be travelling along parallel or non-intersecting highways.",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 10.sp
-                        )
+
+                    mpState.error?.let { err ->
+                        Text(err, color = Color(0xFFFCA5A5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Button(
-                        onClick = {
-                            scope.launch { recalculateJoiningPointAction() }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text("Retry", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    uiState.statusBannerMessage?.let { msg ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Cyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(msg, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                tint = Cyan,
+                                modifier = Modifier.size(16.dp).clickable { navViewModel.dismissBanner() }
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // 3. MAP CONTROLS & CAMERA MODES (RIGHT SIDE)
+        // 3. MAP CONTROLS (RIGHT SIDE)
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // View Complete Route Fit Button
-            NavMapButton(
-                icon = Icons.Default.Map,
-                description = "Fit Route",
-                tint = if (cameraMode == MapCameraMode.VIEW_FULL_ROUTE) Cyan else Color.White
-            ) {
-                cameraMode = MapCameraMode.VIEW_FULL_ROUTE
-                triggerFitCameraCounter++
-            }
-
-            // Follow Rider Mode Button
             NavMapButton(
                 icon = if (cameraMode == MapCameraMode.FOLLOW_RIDER) Icons.Default.GpsFixed else Icons.Default.GpsNotFixed,
-                description = "Follow Rider",
+                description = "Current GPS Location",
                 tint = if (cameraMode == MapCameraMode.FOLLOW_RIDER) Cyan else Color.White
             ) {
                 cameraMode = MapCameraMode.FOLLOW_RIDER
@@ -677,43 +417,31 @@ fun FullNavigationScreen(
                     )
                 }
             }
-
-            // Free Explore Mode Button
-            NavMapButton(
-                icon = Icons.Default.PanTool,
-                description = "Free Explore",
-                tint = if (cameraMode == MapCameraMode.FREE_EXPLORE) Cyan else Color.White
-            ) {
-                cameraMode = MapCameraMode.FREE_EXPLORE
-            }
-
-            // Zoom In
             NavMapButton(icon = Icons.Default.Add, description = "Zoom In") {
+                cameraMode = MapCameraMode.FREE_EXPLORE
                 activeMapInstance?.animateCamera(CameraUpdateFactory.zoomIn())
             }
-
-            // Zoom Out
             NavMapButton(icon = Icons.Default.Remove, description = "Zoom Out") {
+                cameraMode = MapCameraMode.FREE_EXPLORE
                 activeMapInstance?.animateCamera(CameraUpdateFactory.zoomOut())
             }
-
-            // Compass / North
-            NavMapButton(icon = Icons.Default.Explore, description = "Compass") {
-                activeMapInstance?.animateCamera(
-                    CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().bearing(0.0).build())
-                )
+            NavMapButton(
+                icon = Icons.Default.Map,
+                description = "Fit Full Route",
+                tint = if (cameraMode == MapCameraMode.VIEW_FULL_ROUTE) Cyan else Color.White
+            ) {
+                cameraMode = MapCameraMode.VIEW_FULL_ROUTE
+                triggerFitCameraCounter++
             }
         }
 
-        // 4. LOADING SPINNER & ERROR TOAST
-        if (isLoadingRoute) {
+        // 4. LOADING & ERROR OVERLAY
+        if (uiState.isLoadingRoute || uiState.isTransitioningPhase) {
             Surface(
-                color = Color.Black.copy(alpha = 0.8f),
+                color = Color.Black.copy(alpha = 0.82f),
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, Cyan),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(16.dp)
+                modifier = Modifier.align(Alignment.Center).padding(16.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -721,19 +449,23 @@ fun FullNavigationScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CircularProgressIndicator(color = Cyan, modifier = Modifier.size(24.dp))
-                    Text("Calculating actual road route via OSRM...", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (uiState.isTransitioningPhase) "Starting Phase 2 route to ${uiState.destCity}..."
+                        else "Calculating road route...",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
 
-        if (routeError != null && !isLoadingRoute) {
+        if (uiState.routeError != null && !uiState.isLoadingRoute && !uiState.isTransitioningPhase) {
             Surface(
                 color = Color(0xFF7F1D1D).copy(alpha = 0.95f),
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, Color(0xFFEF4444)),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp)
+                modifier = Modifier.align(Alignment.Center).padding(24.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -741,15 +473,9 @@ fun FullNavigationScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
-                    Text(
-                        routeError ?: "Unable to calculate the actual road route. Please check your locations or try again.",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 18.sp
-                    )
+                    Text(uiState.routeError ?: "Route calculation failed.", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Button(
-                        onClick = { scope.launch { fetchRouteAction() } },
+                        onClick = { navViewModel.refreshActiveRoute() },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -772,23 +498,21 @@ fun FullNavigationScreen(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Next Turn Guidance Row
-                val nextStep = routeResult?.steps?.firstOrNull()
+                val activeRoute = uiState.activeRoute
+                val nextStep = activeRoute?.steps?.firstOrNull()
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
-                        .padding(12.dp),
+                        .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(Cyan),
+                        modifier = Modifier.size(38.dp).clip(CircleShape).background(Cyan),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -799,111 +523,151 @@ fun FullNavigationScreen(
                             },
                             contentDescription = null,
                             tint = DeepNavy,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            nextStep?.instruction ?: "Follow road route to $destCity",
+                            nextStep?.instruction ?: if (uiState.entryMode == NavigationEntryMode.MEETING_POINT &&
+                                uiState.tripPhase == TripPhase.TO_MEETING_POINT && meetingPoint != null
+                            ) {
+                                "Phase 1: Head to ${meetingPoint.label}"
+                            } else {
+                                "Follow route to ${uiState.destCity}"
+                            },
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = Color.White
+                            fontSize = 13.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            if (nextStep != null) "In ${String.format("%.1f", nextStep.distanceMeters / 1000.0)} km" else "Follow main road route",
-                            fontSize = 12.sp,
+                            if (nextStep != null) "In ${String.format("%.1f", nextStep.distanceMeters / 1000.0)} km" else "Live road guidance",
+                            fontSize = 11.sp,
                             color = Cyan,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
 
-                // Speedometer & Trip Metrics Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Big Speedometer Box
                     Surface(
                         color = Color(0xFF1E3A8A).copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f))
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(
-                                String.format("%.0f", gpsData.speedKmh),
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Black,
-                                color = Cyan
-                            )
-                            Text("KM/H", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(String.format("%.0f", gpsData.speedKmh), fontSize = 28.sp, fontWeight = FontWeight.Black, color = Cyan)
+                            Text("KM/H", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
 
-                    // Remaining Distance
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("DISTANCE", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
                         Text(
-                            if (routeResult != null) "${String.format("%.1f", routeResult?.distanceKm ?: 0.0)} km" else "-- km",
-                            fontSize = 18.sp,
+                            if (activeRoute != null) "${String.format("%.1f", activeRoute.distanceKm)} km" else "-- km",
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White
                         )
                     }
 
-                    // Estimated Arrival Time
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("EST. TIME", fontSize = 10.sp, color = Color.Gray, fontWeight = FontWeight.Bold)
-                        val totalMins = (routeResult?.durationMinutes ?: 0.0).toInt()
+                        val totalMins = (activeRoute?.durationMinutes ?: 0.0).toInt()
                         Text(
                             if (totalMins > 0) "${totalMins / 60}h ${totalMins % 60}m" else "--",
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White
                         )
                     }
 
-                    // GPS Stats Pill
-                    Column(horizontalAlignment = Alignment.End) {
-                        Surface(color = Color(0xFF10B981).copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Cyan.copy(alpha = 0.4f)),
+                        modifier = Modifier.clickable { showRiderProgressSheet = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.Default.Groups, contentDescription = null, tint = Cyan, modifier = Modifier.size(16.dp))
                             Text(
-                                "±${String.format("%.0f", gpsData.accuracy)}m",
-                                color = Color(0xFF10B981),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                if (uiState.entryMode == NavigationEntryMode.DIRECT_TRIP) {
+                                    "${uiState.totalTrackedRiders} Riders"
+                                } else {
+                                    "${uiState.arrivedCount}/${uiState.totalTrackedRiders} Arrived"
+                                },
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
 
-                // Connected Riders Count & End Navigation Row
+                // Bottom Action Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        color = Color.White.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(10.dp)
+                    if (uiState.entryMode == NavigationEntryMode.MEETING_POINT &&
+                        uiState.tripPhase != TripPhase.TO_DESTINATION &&
+                        uiState.tripPhase != TripPhase.COMPLETED
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Button(
+                            onClick = { navViewModel.requestStartTripToDestination() },
+                            enabled = uiState.canStartTripToDestination,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF10B981),
+                                disabledContainerColor = Color(0xFF334155)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.Default.Groups, contentDescription = null, tint = Cyan, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "${connectedRiders.size + 1} Riders Connected",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                if (meetingPoint == null) "Set Meeting Point First" else "Start Trip to Destination",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
                             )
+                        }
+                    } else {
+                        Surface(
+                            color = Color(0xFF10B981).copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF10B981)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (uiState.entryMode == NavigationEntryMode.DIRECT_TRIP) "Direct Trip to ${uiState.destCity}"
+                                    else "Phase 2: En Route to ${uiState.destCity}",
+                                    color = Color(0xFF10B981),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
 
@@ -911,77 +675,470 @@ fun FullNavigationScreen(
                         onClick = onExitNavigation,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("End Navigation", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        Spacer(Modifier.width(4.dp))
+                        Text("End", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     }
                 }
             }
         }
     }
 
-    // Dialog for changing start/dest cities & adding intermediate stops
-    if (showChangeRouteDialog) {
-        AlertDialog(
-            onDismissRequest = { showChangeRouteDialog = false },
-            title = { Text("Navigation Route & Waypoints", fontWeight = FontWeight.Bold, color = DeepNavy) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = startCity,
-                        onValueChange = { startCity = it },
-                        label = { Text("Starting Location") },
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = intermediateStop,
-                        onValueChange = { intermediateStop = it },
-                        label = { Text("Optional Intermediate Stop / Waypoint") },
-                        placeholder = { Text("e.g. Vellore, Salem, Khandala") },
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = destCity,
-                        onValueChange = { destCity = it },
-                        label = { Text("Destination City") },
-                        singleLine = true
-                    )
+    // Search & Suggested Spots Bottom Sheet
+    if (mpState.showPickerSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { navViewModel.closePickerSheet() },
+            containerColor = if (isDark) DarkSurface else Color.White
+        ) {
+            MeetingPointPickerSheet(
+                searchQuery = mpState.searchQuery,
+                isSearching = mpState.isSearching,
+                searchResults = mpState.searchResults,
+                suggestedSpots = mpState.suggestedSpots,
+                onQueryChange = { navViewModel.updateSearchQuery(it) },
+                onSelectSearchResult = { navViewModel.selectSearchResult(it) },
+                onSelectSuggestedSpot = { navViewModel.selectSuggestedSpot(it) },
+                onUseMapLongPress = {
+                    navViewModel.closePickerSheet()
+                    navViewModel.toggleMoveMode()
                 }
+            )
+        }
+    }
+
+    // Live Rider Progress Bottom Sheet
+    if (showRiderProgressSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showRiderProgressSheet = false },
+            containerColor = if (isDark) DarkSurface else Color.White
+        ) {
+            RiderProgressBottomSheet(
+                meetingPoint = meetingPoint,
+                riders = uiState.riderProgressList,
+                entryMode = uiState.entryMode,
+                tripPhase = uiState.tripPhase,
+                canStartTripToDestination = uiState.canStartTripToDestination,
+                onStartTripToDestination = {
+                    showRiderProgressSheet = false
+                    navViewModel.requestStartTripToDestination()
+                }
+            )
+        }
+    }
+
+    // Edit Meeting Point Label Dialog
+    if (mpState.showEditLabelDialog && meetingPoint != null) {
+        var labelText by remember(meetingPoint.label) { mutableStateOf(meetingPoint.label) }
+        AlertDialog(
+            onDismissRequest = { navViewModel.closeEditLabelDialog() },
+            title = { Text("Rename Meeting Point", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = labelText,
+                    onValueChange = { labelText = it },
+                    label = { Text("Place / Landmark Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = { Button(onClick = { navViewModel.renameMeetingPoint(labelText) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { navViewModel.closeEditLabelDialog() }) { Text("Cancel") } }
+        )
+    }
+
+    // Clear Confirmation Dialog
+    if (mpState.showClearConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { navViewModel.dismissClearConfirmDialog() },
+            title = { Text("Clear Meeting Point?", fontWeight = FontWeight.Bold) },
+            text = { Text("This will remove '${meetingPoint?.label ?: "Meeting Point"}' for all riders on this trip. Continue?") },
+            confirmButton = {
+                Button(
+                    onClick = { navViewModel.confirmClearMeetingPoint() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) { Text("Clear", color = Color.White) }
+            },
+            dismissButton = { TextButton(onClick = { navViewModel.dismissClearConfirmDialog() }) { Text("Keep") } }
+        )
+    }
+
+    // Confirmation Dialog when starting Phase 2 before everyone has arrived
+    if (mpState.showStartPhase2ConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { navViewModel.dismissStartPhase2ConfirmDialog() },
+            title = { Text("Start Trip to Destination?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Not all riders have arrived (${uiState.arrivedCount}/${uiState.totalTrackedRiders} Arrived). Start Phase 2 to ${uiState.destCity} anyway?")
             },
             confirmButton = {
-                Button(onClick = {
-                    showChangeRouteDialog = false
-                    scope.launch { fetchRouteAction() }
-                }) {
-                    Text("Recalculate Route")
-                }
+                Button(
+                    onClick = { navViewModel.confirmStartPhase2Anyway() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
+                ) { Text("Start Phase 2", color = Color.White) }
             },
-            dismissButton = {
-                TextButton(onClick = { showChangeRouteDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+            dismissButton = { TextButton(onClick = { navViewModel.dismissStartPhase2ConfirmDialog() }) { Text("Wait") } }
         )
     }
 }
 
 @Composable
-private fun NavMapButton(
+private fun MeetingPointTopCard(
+    meetingPoint: MeetingPoint?,
+    tripPhase: TripPhase,
+    isComputingConvergence: Boolean,
+    noNaturalMergeMessage: String?,
+    isMoveMode: Boolean,
+    isReverseGeocoding: Boolean,
+    isSaving: Boolean,
+    canModify: Boolean,
+    hasAccepted: Boolean,
+    onOpenPicker: () -> Unit,
+    onAccept: () -> Unit,
+    onReject: () -> Unit,
+    onEdit: () -> Unit,
+    onToggleMove: () -> Unit,
+    onClear: () -> Unit,
+    onRecompute: () -> Unit
+) {
+    Surface(
+        color = Color.White.copy(alpha = 0.1f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            1.dp,
+            when {
+                isMoveMode -> Color(0xFFF59E0B)
+                meetingPoint?.status == MeetingPointStatus.CONFIRMED -> Color(0xFF10B981)
+                meetingPoint != null -> Color(0xFFF59E0B)
+                else -> Cyan.copy(alpha = 0.4f)
+            }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (meetingPoint == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = canModify) { onOpenPicker() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.AddLocationAlt, contentDescription = null, tint = Cyan, modifier = Modifier.size(18.dp))
+                    Text(
+                        when {
+                            isComputingConvergence -> "Finding route convergence point..."
+                            isReverseGeocoding -> "Looking up address..."
+                            noNaturalMergeMessage != null -> noNaturalMergeMessage
+                            else -> "Set Meeting Point (Search or Long-Press Map)"
+                        },
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text("SET", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        } else {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Place, contentDescription = null, tint = Cyan, modifier = Modifier.size(18.dp))
+                        Text(
+                            meetingPoint.label,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    val isConfirmed = meetingPoint.status == MeetingPointStatus.CONFIRMED
+                    Surface(
+                        color = (if (isConfirmed) Color(0xFF10B981) else Color(0xFFF59E0B)).copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (isConfirmed) Color(0xFF10B981) else Color(0xFFF59E0B))
+                    ) {
+                        Text(
+                            if (isConfirmed) "Confirmed" else "Pending",
+                            color = if (isConfirmed) Color(0xFF34D399) else Color(0xFFFBBF24),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                if (canModify) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (meetingPoint.status == MeetingPointStatus.PENDING) {
+                            if (!hasAccepted) {
+                                SmallChipAction(Icons.Default.Check, if (isSaving) "..." else "Accept", Color(0xFF10B981), onClick = onAccept)
+                                SmallChipAction(Icons.Default.Close, "Reject", Color(0xFFFCA5A5), onClick = onReject)
+                            } else {
+                                Text("Accepted • Waiting partner", color = Color(0xFFFBBF24), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        SmallChipAction(Icons.Default.Search, "Pick", onClick = onOpenPicker)
+                        SmallChipAction(Icons.Default.Edit, "Edit", onClick = onEdit)
+                        SmallChipAction(Icons.Default.OpenWith, if (isMoveMode) "Tap Map" else "Move", highlighted = isMoveMode, onClick = onToggleMove)
+                        SmallChipAction(Icons.Default.AutoAwesome, "Auto", tint = Cyan, onClick = onRecompute)
+                        SmallChipAction(Icons.Default.DeleteOutline, "Clear", Color(0xFFFCA5A5), onClick = onClear)
+                    }
+                } else if (tripPhase == TripPhase.TO_DESTINATION) {
+                    Text("Locked • Phase 2 active to destination", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallChipAction(
     icon: ImageVector,
-    description: String,
+    label: String,
     tint: Color = Color.White,
+    highlighted: Boolean = false,
     onClick: () -> Unit
 ) {
+    Surface(
+        color = if (highlighted) Color(0xFFF59E0B).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.1f),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(12.dp))
+            Text(label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun MeetingPointPickerSheet(
+    searchQuery: String,
+    isSearching: Boolean,
+    searchResults: List<GeocodingResultDto>,
+    suggestedSpots: List<SuggestedSpot>,
+    onQueryChange: (String) -> Unit,
+    onSelectSearchResult: (GeocodingResultDto) -> Unit,
+    onSelectSuggestedSpot: (SuggestedSpot) -> Unit,
+    onUseMapLongPress: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Set Meeting Point", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            TextButton(onClick = onUseMapLongPress) {
+                Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Drop Pin on Map", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onQueryChange,
+            placeholder = { Text("Search landmark, town, or fuel station") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (isSearching) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        LazyColumn(modifier = Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (searchResults.isNotEmpty()) {
+                item { Text("Search Results", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray) }
+                items(searchResults) { item ->
+                    ListItem(
+                        headlineContent = { Text(item.displayName.substringBefore(","), fontWeight = FontWeight.Bold) },
+                        supportingContent = { Text(item.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingContent = { Icon(Icons.Default.Place, contentDescription = null, tint = Cyan) },
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onSelectSearchResult(item) }
+                    )
+                }
+            }
+            if (suggestedSpots.isNotEmpty()) {
+                item { Text("Suggested Spots Along Route", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Gray) }
+                items(suggestedSpots) { spot ->
+                    ListItem(
+                        headlineContent = { Text(spot.label, fontWeight = FontWeight.Bold) },
+                        supportingContent = { Text(spot.subtitle) },
+                        leadingContent = { Icon(Icons.Default.Route, contentDescription = null, tint = Color(0xFF10B981)) },
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onSelectSuggestedSpot(spot) }
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun RiderProgressBottomSheet(
+    meetingPoint: MeetingPoint?,
+    riders: List<RiderProgress>,
+    entryMode: NavigationEntryMode,
+    tripPhase: TripPhase,
+    canStartTripToDestination: Boolean,
+    onStartTripToDestination: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            if (entryMode == NavigationEntryMode.MEETING_POINT && meetingPoint != null) {
+                "Riders → ${meetingPoint.label}"
+            } else {
+                "Connected Riders (${riders.size})"
+            },
+            fontSize = 18.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+
+        if (riders.isEmpty()) {
+            Text("Waiting for live GPS updates from riders...", color = Color.Gray, fontSize = 13.sp)
+        } else {
+            LazyColumn(modifier = Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(riders, key = { it.riderId }) { rider ->
+                    val arrived = rider.state == RiderMeetingState.ARRIVED
+                    val offline = rider.state == RiderMeetingState.OFFLINE
+                    val distFormatted = if (rider.distanceToMeetingPoint < 1000.0) {
+                        "${rider.distanceToMeetingPoint.toInt()} m"
+                    } else {
+                        "${String.format("%.1f", rider.distanceToMeetingPoint / 1000.0)} km"
+                    }
+                    val etaFormatted = if (arrived) "Arrived" else "${rider.etaToMeetingPoint.toInt().coerceAtLeast(1)} min"
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = when {
+                            offline -> Color.Gray.copy(alpha = 0.14f)
+                            arrived -> Color(0xFF10B981).copy(alpha = 0.12f)
+                            else -> Color.Gray.copy(alpha = 0.1f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                offline -> Color.Gray
+                                arrived -> Color(0xFF10B981)
+                                else -> Color.Gray.copy(alpha = 0.3f)
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (rider.isCurrentUser) "${rider.name} (You)" else rider.name,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    when {
+                                        offline -> "Offline • Last update ${rider.lastUpdate}"
+                                        entryMode == NavigationEntryMode.DIRECT_TRIP -> "En route • ${rider.speed.toInt()} km/h"
+                                        arrived -> "Arrived at Meeting Point ($distFormatted)"
+                                        else -> "Heading • $distFormatted • ETA $etaFormatted"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = if (arrived) Color(0xFF059669) else Color.Gray
+                                )
+                            }
+
+                            Surface(
+                                color = when {
+                                    offline -> Color(0xFF64748B)
+                                    arrived -> Color(0xFF10B981)
+                                    else -> Color(0xFFF59E0B)
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    when {
+                                        offline -> "Offline"
+                                        arrived -> "Arrived"
+                                        else -> "Heading"
+                                    },
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (entryMode == NavigationEntryMode.MEETING_POINT &&
+            tripPhase != TripPhase.TO_DESTINATION &&
+            tripPhase != TripPhase.COMPLETED
+        ) {
+            Button(
+                onClick = onStartTripToDestination,
+                enabled = canStartTripToDestination,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Start Trip to Destination", fontWeight = FontWeight.ExtraBold, color = Color.White)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun NavMapButton(icon: ImageVector, description: String, tint: Color = Color.White, onClick: () -> Unit) {
     Surface(
         shape = CircleShape,
         color = Color(0xFF101D40).copy(alpha = 0.9f),
         border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f)),
         shadowElevation = 4.dp,
-        modifier = Modifier
-            .size(42.dp)
-            .clickable { onClick() }
+        modifier = Modifier.size(42.dp).clickable { onClick() }
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(imageVector = icon, contentDescription = description, tint = tint, modifier = Modifier.size(20.dp))
@@ -993,16 +1150,21 @@ private fun NavMapButton(
 private fun MapLibreNavView(
     startCoords: CoordinatesDto?,
     destCoords: CoordinatesDto?,
-    stopCoords: CoordinatesDto?,
     startName: String,
     destName: String,
-    stopName: String,
-    routeGeometry: List<List<Double>>,
-    dynamicJoiningPoint: DynamicJoiningPointResult?,
+    entryMode: NavigationEntryMode,
+    tripPhase: TripPhase,
+    phase1RiderRoutes: List<RiderPhase1Route>,
+    activeRouteGeometry: List<List<Double>>,
+    dimmedPhase2Geometry: List<List<Double>>,
+    meetingPoint: MeetingPoint?,
     currentGps: RiderGpsData,
-    connectedRiders: List<LiveRiderLocationDto>,
+    riderProgressList: List<RiderProgress>,
     cameraMode: MapCameraMode,
     triggerFitCounter: Int,
+    onCameraModeChange: (MapCameraMode) -> Unit,
+    onMapLongPress: (Double, Double) -> Unit,
+    onMarkerTapped: (String, String) -> Unit,
     onMapReady: (MapLibreMap) -> Unit
 ) {
     val context = LocalContext.current
@@ -1010,6 +1172,11 @@ private fun MapLibreNavView(
     val mapView = remember { MapView(context) }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var maplibreMapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
+    var lastHandledFitCounter by remember { mutableIntStateOf(0) }
+    val markerCache = remember { mutableMapOf<String, org.maplibre.android.annotations.Marker>() }
+    val polylineCache = remember { mutableListOf<org.maplibre.android.annotations.Polyline>() }
+    val latestLongPress by rememberUpdatedState(onMapLongPress)
+    val latestMarkerTap by rememberUpdatedState(onMarkerTapped)
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -1029,27 +1196,44 @@ private fun MapLibreNavView(
         }
     }
 
-    // Reactive update whenever style, route, joining point, gps or connected riders change
-    LaunchedEffect(loadedStyle, routeGeometry, dynamicJoiningPoint, connectedRiders, currentGps, cameraMode, triggerFitCounter) {
+    LaunchedEffect(
+        loadedStyle,
+        phase1RiderRoutes,
+        activeRouteGeometry,
+        dimmedPhase2Geometry,
+        meetingPoint,
+        riderProgressList,
+        currentGps,
+        cameraMode,
+        triggerFitCounter,
+        tripPhase,
+        entryMode
+    ) {
         val style = loadedStyle
         val map = maplibreMapInstance
         if (style != null && map != null) {
+            val shouldForceFit = (triggerFitCounter != lastHandledFitCounter)
+            if (shouldForceFit) lastHandledFitCounter = triggerFitCounter
             updateMapLayersAndCamera(
                 mapboxMap = map,
                 mapView = mapView,
                 style = style,
-                routeGeometry = routeGeometry,
-                dynamicJoiningPoint = dynamicJoiningPoint,
+                entryMode = entryMode,
+                tripPhase = tripPhase,
+                phase1RiderRoutes = phase1RiderRoutes,
+                activeRouteGeometry = activeRouteGeometry,
+                dimmedPhase2Geometry = dimmedPhase2Geometry,
+                meetingPoint = meetingPoint,
                 startCoords = startCoords,
                 destCoords = destCoords,
-                stopCoords = stopCoords,
                 startName = startName,
                 destName = destName,
-                stopName = stopName,
-                connectedRiders = connectedRiders,
+                riderProgressList = riderProgressList,
                 currentGps = currentGps,
                 cameraMode = cameraMode,
-                forceFit = (triggerFitCounter > 0)
+                forceFit = shouldForceFit,
+                markerCache = markerCache,
+                polylineCache = polylineCache
             )
         }
     }
@@ -1058,6 +1242,17 @@ private fun MapLibreNavView(
         factory = {
             mapView.apply {
                 onCreate(Bundle())
+
+                setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN,
+                        MotionEvent.ACTION_POINTER_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                        MotionEvent.ACTION_UP,
+                        MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    false
+                }
+
                 getMapAsync { mapboxMap ->
                     try {
                         maplibreMapInstance = mapboxMap
@@ -1067,16 +1262,41 @@ private fun MapLibreNavView(
                             isScrollGesturesEnabled = true
                             isRotateGesturesEnabled = true
                             isTiltGesturesEnabled = true
+                            isDoubleTapGesturesEnabled = true
+                            isQuickZoomGesturesEnabled = true
                             isCompassEnabled = false
                             isAttributionEnabled = false
                             isLogoEnabled = false
                         }
 
-                        // CARTO Voyager Vector Style URL with dynamic API key
-                        val cartoKey = BuildConfig.CARTO_API_KEY.trim()
-                        val isCartoConfigured = cartoKey.isNotBlank() && cartoKey != "YOUR_CARTO_API_KEY"
+                        mapboxMap.addOnCameraMoveStartedListener { reason ->
+                            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                                onCameraModeChange(MapCameraMode.FREE_EXPLORE)
+                            }
+                        }
 
-                        val mapStyleUrl = if (isCartoConfigured) {
+                        mapboxMap.addOnMapLongClickListener { latLng ->
+                            latestLongPress(latLng.latitude, latLng.longitude)
+                            true
+                        }
+
+                        mapboxMap.setOnMarkerClickListener { marker ->
+                            latestMarkerTap(marker.title ?: "Marker", marker.snippet ?: "")
+                            true
+                        }
+
+                        val initialCenter = if (startCoords != null && destCoords != null) {
+                            LatLng((startCoords.lat + destCoords.lat) / 2.0, (startCoords.lon + destCoords.lon) / 2.0)
+                        } else {
+                            LatLng(20.5937, 78.9629)
+                        }
+                        mapboxMap.cameraPosition = CameraPosition.Builder()
+                            .target(initialCenter)
+                            .zoom(if (startCoords != null && destCoords != null) 6.5 else 5.0)
+                            .build()
+
+                        val cartoKey = BuildConfig.CARTO_API_KEY.trim()
+                        val mapStyleUrl = if (cartoKey.isNotBlank() && cartoKey != "YOUR_CARTO_API_KEY") {
                             "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json?key=$cartoKey"
                         } else {
                             "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json"
@@ -1084,52 +1304,33 @@ private fun MapLibreNavView(
 
                         mapboxMap.setStyle(Style.Builder().fromUri(mapStyleUrl)) { style ->
                             loadedStyle = style
-                            // Immediately draw layers and frame camera as soon as style loads
+                            lastHandledFitCounter = triggerFitCounter
                             updateMapLayersAndCamera(
                                 mapboxMap = mapboxMap,
                                 mapView = mapView,
                                 style = style,
-                                routeGeometry = routeGeometry,
-                                dynamicJoiningPoint = dynamicJoiningPoint,
+                                entryMode = entryMode,
+                                tripPhase = tripPhase,
+                                phase1RiderRoutes = phase1RiderRoutes,
+                                activeRouteGeometry = activeRouteGeometry,
+                                dimmedPhase2Geometry = dimmedPhase2Geometry,
+                                meetingPoint = meetingPoint,
                                 startCoords = startCoords,
                                 destCoords = destCoords,
-                                stopCoords = stopCoords,
                                 startName = startName,
                                 destName = destName,
-                                stopName = stopName,
-                                connectedRiders = connectedRiders,
+                                riderProgressList = riderProgressList,
                                 currentGps = currentGps,
                                 cameraMode = cameraMode,
-                                forceFit = true
+                                forceFit = true,
+                                markerCache = markerCache,
+                                polylineCache = polylineCache
                             )
                         }
                     } catch (e: Throwable) {
                         Log.e("MapLibreNavView", "Initialization error: ${e.message}", e)
                     }
                 }
-            }
-        },
-        update = { view ->
-            val style = loadedStyle
-            val map = maplibreMapInstance
-            if (style != null && map != null) {
-                updateMapLayersAndCamera(
-                    mapboxMap = map,
-                    mapView = view,
-                    style = style,
-                    routeGeometry = routeGeometry,
-                    dynamicJoiningPoint = dynamicJoiningPoint,
-                    startCoords = startCoords,
-                    destCoords = destCoords,
-                    stopCoords = stopCoords,
-                    startName = startName,
-                    destName = destName,
-                    stopName = stopName,
-                    connectedRiders = connectedRiders,
-                    currentGps = currentGps,
-                    cameraMode = cameraMode,
-                    forceFit = false
-                )
             }
         },
         modifier = Modifier.fillMaxSize()
@@ -1148,21 +1349,13 @@ private fun renderOrUpdateRouteLayer(
     casingWidth: Float = 9.5f
 ) {
     try {
-        val pointList = mutableListOf<Point>()
-        for (coord in points) {
-            if (coord.size >= 2) {
-                pointList.add(Point.fromLngLat(coord[0], coord[1]))
-            }
-        }
+        val pointList = points.mapNotNull { if (it.size >= 2) Point.fromLngLat(it[0], it[1]) else null }
         if (pointList.size < 2) {
             style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
             return
         }
 
-        val lineString = LineString.fromLngLats(pointList)
-        val feature = Feature.fromGeometry(lineString)
-        val featureCollection = FeatureCollection.fromFeature(feature)
-
+        val featureCollection = FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(pointList)))
         val existingSource = style.getSourceAs<GeoJsonSource>(sourceId)
         if (existingSource != null) {
             existingSource.setGeoJson(featureCollection)
@@ -1171,28 +1364,29 @@ private fun renderOrUpdateRouteLayer(
         }
 
         if (casingLayerId != null && style.getLayer(casingLayerId) == null) {
-            val casingColor = casingColorHex ?: "#082958"
-            val casing = LineLayer(casingLayerId, sourceId).apply {
-                setProperties(
-                    PropertyFactory.lineColor(android.graphics.Color.parseColor(casingColor)),
-                    PropertyFactory.lineWidth(casingWidth),
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-                )
-            }
-            style.addLayer(casing)
+            style.addLayer(
+                LineLayer(casingLayerId, sourceId).apply {
+                    setProperties(
+                        PropertyFactory.lineColor(android.graphics.Color.parseColor(casingColorHex ?: "#082958")),
+                        PropertyFactory.lineWidth(casingWidth),
+                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                    )
+                }
+            )
         }
 
         if (style.getLayer(lineLayerId) == null) {
-            val routeLayer = LineLayer(lineLayerId, sourceId).apply {
-                setProperties(
-                    PropertyFactory.lineColor(android.graphics.Color.parseColor(routeColorHex)),
-                    PropertyFactory.lineWidth(lineWidth),
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-                )
-            }
-            style.addLayer(routeLayer)
+            style.addLayer(
+                LineLayer(lineLayerId, sourceId).apply {
+                    setProperties(
+                        PropertyFactory.lineColor(android.graphics.Color.parseColor(routeColorHex)),
+                        PropertyFactory.lineWidth(lineWidth),
+                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                    )
+                }
+            )
         }
     } catch (e: Throwable) {
         Log.e("MapLibreNavView", "Route layer render error: ${e.message}")
@@ -1203,147 +1397,174 @@ private fun updateMapLayersAndCamera(
     mapboxMap: MapLibreMap,
     mapView: MapView,
     style: Style,
-    routeGeometry: List<List<Double>>,
-    dynamicJoiningPoint: DynamicJoiningPointResult?,
+    entryMode: NavigationEntryMode,
+    tripPhase: TripPhase,
+    phase1RiderRoutes: List<RiderPhase1Route>,
+    activeRouteGeometry: List<List<Double>>,
+    dimmedPhase2Geometry: List<List<Double>>,
+    meetingPoint: MeetingPoint?,
     startCoords: CoordinatesDto?,
     destCoords: CoordinatesDto?,
-    stopCoords: CoordinatesDto?,
     startName: String,
     destName: String,
-    stopName: String,
-    connectedRiders: List<LiveRiderLocationDto>,
+    riderProgressList: List<RiderProgress>,
     currentGps: RiderGpsData,
     cameraMode: MapCameraMode,
-    forceFit: Boolean
+    forceFit: Boolean,
+    markerCache: MutableMap<String, org.maplibre.android.annotations.Marker>,
+    polylineCache: MutableList<org.maplibre.android.annotations.Polyline>
 ) {
     try {
         val pointsToFrame = mutableListOf<LatLng>()
+        val activeMarkerKeys = mutableSetOf<String>()
 
-        // 1. Clear old markers
-        mapboxMap.clear()
+        // Refresh polylines cleanly without wiping markers
+        polylineCache.forEach { mapboxMap.removePolyline(it) }
+        polylineCache.clear()
 
-        // 2. Multi-rider dynamic joined route or single rider road route using GeoJson LineLayers
-        val isMultiRiderJoined = connectedRiders.isNotEmpty() && dynamicJoiningPoint != null && dynamicJoiningPoint.status != JoiningStatus.NO_CONVERGENCE
+        // Dimmed Phase 2 preview route during Phase 1
+        renderOrUpdateRouteLayer(
+            style = style,
+            sourceId = "nav-dimmed-phase2-source",
+            casingLayerId = null,
+            lineLayerId = "nav-dimmed-phase2-layer",
+            points = dimmedPhase2Geometry,
+            routeColorHex = "#64748B",
+            lineWidth = 4.0f
+        )
 
-        if (isMultiRiderJoined) {
-            val jp = dynamicJoiningPoint!!
-
-            // Clear single route source
+        if (entryMode == NavigationEntryMode.MEETING_POINT &&
+            tripPhase == TripPhase.TO_MEETING_POINT &&
+            phase1RiderRoutes.isNotEmpty()
+        ) {
             renderOrUpdateRouteLayer(style, "nav-single-road-source", "nav-single-road-casing", "nav-single-road-layer", emptyList(), "#00E5FF")
 
-            // --- A. USER APPROACH ROUTE (CYAN #00E5FF) ---
-            renderOrUpdateRouteLayer(style, "nav-user-approach-source", "nav-user-approach-casing", "nav-user-approach-layer", jp.userApproachRoute, "#00E5FF", "#061A3A", 6.0f, 9.5f)
-            jp.userApproachRoute.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
-
-            // --- B. PARTNER APPROACH ROUTE (ORANGE #FF9100) ---
-            renderOrUpdateRouteLayer(style, "nav-partner-approach-source", "nav-partner-approach-casing", "nav-partner-approach-layer", jp.partnerApproachRoute, "#FF9100", "#3E1F00", 6.0f, 9.5f)
-            jp.partnerApproachRoute.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
-
-            // --- C. COMMON ROUTE TO DESTINATION (HIGHWAY BLUE #1764C0) ---
-            renderOrUpdateRouteLayer(style, "nav-common-road-source", "nav-common-road-casing", "nav-common-road-layer", jp.commonRouteToDestination, "#1764C0", "#082958", 7.0f, 10.5f)
-            jp.commonRouteToDestination.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
-
-            // --- D. DYNAMIC "⭐ JOIN RIDERS HERE" MARKER ---
-            val joinIcon = MotorcycleMarkerHelper.getJoiningPointMarkerIcon(
-                context = mapView.context,
-                placeName = jp.placeName,
-                userDistKm = jp.userDistanceKm,
-                userEtaMins = jp.userEtaMinutes,
-                partnerName = jp.partnerName,
-                partnerDistKm = jp.partnerDistanceKm,
-                partnerEtaMins = jp.partnerEtaMinutes,
-                riderCount = jp.totalRiders,
-                status = jp.status
-            )
-            mapboxMap.addMarker(
-                MarkerOptions()
-                    .position(LatLng(jp.meetingCoords.lat, jp.meetingCoords.lon))
-                    .icon(joinIcon)
-                    .title("⭐ JOIN RIDERS HERE: ${jp.placeName}")
-            )
-            pointsToFrame.add(LatLng(jp.meetingCoords.lat, jp.meetingCoords.lon))
+            phase1RiderRoutes.forEach { rRoute ->
+                val pts = rRoute.coordinates.mapNotNull { if (it.size >= 2) LatLng(it[1], it[0]) else null }
+                if (pts.size >= 2) {
+                    polylineCache.add(
+                        mapboxMap.addPolyline(
+                            PolylineOptions()
+                                .addAll(pts)
+                                .color(android.graphics.Color.parseColor(rRoute.colorHex))
+                                .width(7.0f)
+                        )
+                    )
+                    pointsToFrame.addAll(pts)
+                }
+            }
         } else {
-            // Clear multi-rider sources
-            renderOrUpdateRouteLayer(style, "nav-user-approach-source", "nav-user-approach-casing", "nav-user-approach-layer", emptyList(), "#00E5FF")
-            renderOrUpdateRouteLayer(style, "nav-partner-approach-source", "nav-partner-approach-casing", "nav-partner-approach-layer", emptyList(), "#FF9100")
-            renderOrUpdateRouteLayer(style, "nav-common-road-source", "nav-common-road-casing", "nav-common-road-layer", emptyList(), "#1764C0")
-
-            // SINGLE RIDER ROAD ROUTE (GLOWING CYAN #00E5FF WITH DARK BLUE CASING #061A3A)
-            renderOrUpdateRouteLayer(style, "nav-single-road-source", "nav-single-road-casing", "nav-single-road-layer", routeGeometry, "#00E5FF", "#061A3A", 6.0f, 9.5f)
-            routeGeometry.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
+            renderOrUpdateRouteLayer(
+                style = style,
+                sourceId = "nav-single-road-source",
+                casingLayerId = "nav-single-road-casing",
+                lineLayerId = "nav-single-road-layer",
+                points = activeRouteGeometry,
+                routeColorHex = "#00E5FF",
+                casingColorHex = "#061A3A",
+                lineWidth = 6.5f,
+                casingWidth = 10.0f
+            )
+            activeRouteGeometry.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
+            val activePts = activeRouteGeometry.mapNotNull { if (it.size >= 2) LatLng(it[1], it[0]) else null }
+            if (activePts.size >= 2) {
+                polylineCache.add(
+                    mapboxMap.addPolyline(
+                        PolylineOptions().addAll(activePts).color(android.graphics.Color.parseColor("#00E5FF")).width(7.0f)
+                    )
+                )
+            }
         }
 
-        // Start Marker (Green Pin)
-        startCoords?.let {
-            if (it.lat != 0.0 && it.lon != 0.0) {
-                val icon = MotorcycleMarkerHelper.getStartMarkerIcon(mapView.context, startName)
-                mapboxMap.addMarker(
+        fun upsertMarker(
+            key: String,
+            position: LatLng,
+            icon: org.maplibre.android.annotations.Icon,
+            title: String,
+            snippet: String = ""
+        ) {
+            activeMarkerKeys.add(key)
+            val existing = markerCache[key]
+            if (existing != null) {
+                existing.position = position
+                existing.icon = icon
+                existing.title = title
+                existing.snippet = snippet
+            } else {
+                markerCache[key] = mapboxMap.addMarker(
                     MarkerOptions()
-                        .position(LatLng(it.lat, it.lon))
+                        .position(position)
                         .icon(icon)
-                        .title("Start: $startName")
+                        .title(title)
+                        .snippet(snippet)
                 )
+            }
+        }
+
+        val effStart = startCoords ?: DynamicRoutingEngine.getQuickCoords(startName)
+        val effDest = destCoords ?: DynamicRoutingEngine.getQuickCoords(destName)
+
+        effStart?.let {
+            if (it.lat != 0.0 && it.lon != 0.0) {
+                val nearUser = currentGps.latitude != 0.0 &&
+                    RouteConvergenceEngine.haversineMeters(it.lat, it.lon, currentGps.latitude, currentGps.longitude) < 80.0
+                if (!nearUser) {
+                    val icon = MotorcycleMarkerHelper.getStartMarkerIcon(mapView.context, startName)
+                    upsertMarker("start", LatLng(it.lat, it.lon), icon, "Start: $startName")
+                }
                 pointsToFrame.add(LatLng(it.lat, it.lon))
             }
         }
 
-        // Waypoint Marker (Amber Pin)
-        stopCoords?.let {
-            if (it.lat != 0.0 && it.lon != 0.0) {
-                val icon = MotorcycleMarkerHelper.getWaypointMarkerIcon(mapView.context, stopName)
-                mapboxMap.addMarker(
-                    MarkerOptions()
-                        .position(LatLng(it.lat, it.lon))
-                        .icon(icon)
-                        .title("Waypoint: $stopName")
-                )
-                pointsToFrame.add(LatLng(it.lat, it.lon))
-            }
+        if (entryMode == NavigationEntryMode.MEETING_POINT && meetingPoint != null) {
+            val mpNearUser = currentGps.latitude != 0.0 &&
+                RouteConvergenceEngine.haversineMeters(meetingPoint.lat, meetingPoint.lng, currentGps.latitude, currentGps.longitude) < 60.0
+            val mpLat = if (mpNearUser) meetingPoint.lat + 0.00035 else meetingPoint.lat
+            val mpLng = if (mpNearUser) meetingPoint.lng + 0.00035 else meetingPoint.lng
+            val mpIcon = MotorcycleMarkerHelper.getCompactMeetingPointPin(
+                context = mapView.context,
+                isConfirmed = meetingPoint.status == MeetingPointStatus.CONFIRMED
+            )
+            val mpLatLng = LatLng(mpLat, mpLng)
+            upsertMarker("mp", mpLatLng, mpIcon, "Meeting Point: ${meetingPoint.label}", "Status: ${meetingPoint.status.name}")
+            pointsToFrame.add(mpLatLng)
         }
 
-        // Destination Marker (Red Pin)
-        destCoords?.let {
+        effDest?.let {
             if (it.lat != 0.0 && it.lon != 0.0) {
                 val icon = MotorcycleMarkerHelper.getDestinationMarkerIcon(mapView.context, destName)
-                mapboxMap.addMarker(
-                    MarkerOptions()
-                        .position(LatLng(it.lat, it.lon))
-                        .icon(icon)
-                        .title("Destination: $destName")
-                )
+                upsertMarker("dest", LatLng(it.lat, it.lon), icon, "Destination: $destName")
                 pointsToFrame.add(LatLng(it.lat, it.lon))
             }
         }
 
-        // Connected Partner Markers (3D Rotated Motorcycle Markers)
         val partnerColors = listOf(
             RiderMarkerType.PARTNER_ORANGE,
             RiderMarkerType.PARTNER_GREEN,
             RiderMarkerType.PARTNER_PURPLE
         )
-        connectedRiders.forEachIndexed { idx, r ->
-            if (r.latitude != 0.0 && r.longitude != 0.0) {
-                val markerType = partnerColors[idx % partnerColors.size]
+        riderProgressList
+            .filter { !it.isCurrentUser && it.lat != 0.0 && it.lng != 0.0 }
+            .forEachIndexed { idx, r ->
                 val riderIcon = MotorcycleMarkerHelper.getMotorcycleIcon(
                     context = mapView.context,
-                    name = r.userName,
+                    name = r.name,
                     speedKmh = r.speed,
-                    bearing = r.bearing,
+                    bearing = r.heading,
                     isOnline = r.isOnline,
-                    type = markerType
+                    type = partnerColors[idx % partnerColors.size]
                 )
-                val partnerPt = LatLng(r.latitude, r.longitude)
-                mapboxMap.addMarker(
-                    MarkerOptions()
-                        .position(partnerPt)
-                        .icon(riderIcon)
-                        .title("${r.userName} (${r.speed.toInt()} km/h)")
+                val partnerPt = LatLng(r.lat, r.lng)
+                upsertMarker(
+                    key = "rider_${r.riderId}",
+                    position = partnerPt,
+                    icon = riderIcon,
+                    title = "Rider: ${r.name}",
+                    snippet = "${r.state.name} • ${r.distanceToMeetingPoint.toInt()} m • ${r.lastUpdate}"
                 )
                 pointsToFrame.add(partnerPt)
             }
-        }
 
-        // Current User GPS Marker (3D Rotated Motorcycle Marker in Cyan)
         if (currentGps.latitude != 0.0 && currentGps.longitude != 0.0) {
             val userPt = LatLng(currentGps.latitude, currentGps.longitude)
             val userIcon = MotorcycleMarkerHelper.getMotorcycleIcon(
@@ -1354,17 +1575,19 @@ private fun updateMapLayersAndCamera(
                 isOnline = currentGps.isGpsActive,
                 type = RiderMarkerType.CURRENT_USER
             )
-            mapboxMap.addMarker(
-                MarkerOptions()
-                    .position(userPt)
-                    .icon(userIcon)
-                    .title("My Location (${currentGps.speedKmh.toInt()} km/h)")
-            )
+            upsertMarker("rider_self", userPt, userIcon, "You", "${currentGps.speedKmh.toInt()} km/h")
             pointsToFrame.add(userPt)
         }
 
-        // Camera Framing
-        if (cameraMode == MapCameraMode.FOLLOW_RIDER && currentGps.latitude != 0.0) {
+        // Remove markers for disconnected/removed riders
+        val staleKeys = markerCache.keys.filter { it !in activeMarkerKeys }
+        staleKeys.forEach { k ->
+            markerCache.remove(k)?.let { mapboxMap.removeMarker(it) }
+        }
+
+        if (forceFit && pointsToFrame.isNotEmpty()) {
+            fitCameraToBounds(mapboxMap, mapView, pointsToFrame)
+        } else if (cameraMode == MapCameraMode.FOLLOW_RIDER && currentGps.latitude != 0.0) {
             val userPt = LatLng(currentGps.latitude, currentGps.longitude)
             mapboxMap.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
@@ -1375,72 +1598,65 @@ private fun updateMapLayersAndCamera(
                         .build()
                 )
             )
-        } else if (cameraMode == MapCameraMode.VIEW_FULL_ROUTE) {
-            fitCameraToBounds(mapboxMap, mapView, pointsToFrame)
         }
     } catch (e: Throwable) {
         Log.e("MapLibreNavView", "Error in updateMapLayersAndCamera: ${e.message}", e)
     }
 }
 
-private fun fitCameraToBounds(mapboxMap: MapLibreMap, mapView: MapView, points: List<LatLng>, padding: Int = 80) {
-    if (points.isEmpty()) {
-        mapboxMap.cameraPosition = CameraPosition.Builder()
-            .target(LatLng(20.5937, 78.9629))
-            .zoom(5.0)
-            .build()
+private fun fitCameraToBounds(mapboxMap: MapLibreMap, mapView: MapView, points: List<LatLng>) {
+    val validPoints = points.filter {
+        it.latitude in 6.0..38.0 && it.longitude in 65.0..100.0 && !it.latitude.isNaN() && !it.longitude.isNaN()
+    }
+
+    if (validPoints.isEmpty()) {
+        mapboxMap.cameraPosition = CameraPosition.Builder().target(LatLng(20.5937, 78.9629)).zoom(5.0).build()
         return
     }
 
-    val minLat = points.minOf { it.latitude }
-    val maxLat = points.maxOf { it.latitude }
-    val minLon = points.minOf { it.longitude }
-    val maxLon = points.maxOf { it.longitude }
-
-    val centerLat = (minLat + maxLat) / 2.0
-    val centerLon = (minLon + maxLon) / 2.0
-    val center = LatLng(centerLat, centerLon)
+    val minLat = validPoints.minOf { it.latitude }
+    val maxLat = validPoints.maxOf { it.latitude }
+    val minLon = validPoints.minOf { it.longitude }
+    val maxLon = validPoints.maxOf { it.longitude }
 
     val deltaLat = maxLat - minLat
     val deltaLon = maxLon - minLon
     val maxDelta = maxOf(deltaLat, deltaLon)
 
-    val approxZoom = when {
-        maxDelta > 25.0 -> 4.5
-        maxDelta > 15.0 -> 5.2
-        maxDelta > 8.0 -> 6.2
-        maxDelta > 4.0 -> 7.2
-        maxDelta > 2.0 -> 8.2
-        maxDelta > 0.8 -> 9.5
+    val centerLat = ((minLat + maxLat) / 2.0) - (deltaLat * 0.05)
+    val centerLon = (minLon + maxLon) / 2.0
+    val center = LatLng(centerLat, centerLon)
+
+    val targetZoom = when {
+        maxDelta > 20.0 -> 4.8
+        maxDelta > 12.0 -> 5.5
+        maxDelta > 6.0 -> 6.4
+        maxDelta > 3.0 -> 7.6
+        maxDelta > 1.5 -> 8.8
+        maxDelta > 0.8 -> 9.8
         maxDelta > 0.3 -> 11.0
         else -> 12.5
     }
 
-    // 1. Immediately apply center and approximate zoom so it is NEVER stuck at zoom 0 (world map)
-    mapboxMap.cameraPosition = CameraPosition.Builder()
-        .target(center)
-        .zoom(approxZoom)
-        .build()
+    mapboxMap.cameraPosition = CameraPosition.Builder().target(center).zoom(targetZoom).build()
 
-    // 2. Animate to exact bounds once mapView is laid out
-    if (points.size >= 2) {
+    if (validPoints.size >= 2) {
         val builder = LatLngBounds.Builder()
-        for (p in points) builder.include(p)
+        for (p in validPoints) builder.include(p)
         val bounds = builder.build()
-        mapView.post {
+
+        val applyBounds = {
             try {
-                if (mapView.width > 0 && mapView.height > 0) {
-                    mapboxMap.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding), 800)
+                val pad = (mapView.width * 0.12).toInt().coerceIn(50, 110)
+                if (mapView.width > pad * 2 && mapView.height > pad * 2) {
+                    mapboxMap.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad), 500)
                 }
-            } catch (_: Throwable) {}
+            } catch (_: Throwable) {
+                mapboxMap.cameraPosition = CameraPosition.Builder().target(center).zoom(targetZoom).build()
+            }
         }
-        mapView.postDelayed({
-            try {
-                if (mapView.width > 0 && mapView.height > 0) {
-                    mapboxMap.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding), 800)
-                }
-            } catch (_: Throwable) {}
-        }, 350)
+        mapView.post(applyBounds)
+        mapView.postDelayed(applyBounds, 250)
     }
 }
 

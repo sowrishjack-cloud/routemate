@@ -13,7 +13,8 @@ data class CreateRideRequestRequest(
     @SerializedName("travel_date") val travelDate: String,
     @SerializedName("proposed_budget") val proposedBudget: Int = 0,
     @SerializedName("message") val message: String = "",
-    @SerializedName("trip_id") val tripId: Int? = null
+    @SerializedName("trip_id") val tripId: Int? = null,
+    @SerializedName("team_id") val teamId: Int? = null
 )
 
 data class RideRequestSenderDto(
@@ -129,6 +130,7 @@ data class RideConnectionDto(
     @SerializedName("partner_is_verified") val partnerIsVerified: Boolean = false,
     @SerializedName("partner_city") val partnerCity: String = "",
     @SerializedName("partner_phone") val partnerPhone: String = "",
+    @SerializedName("partner_email") val partnerEmail: String = "",
     @SerializedName("partner_bio") val partnerBio: String = "",
     @SerializedName("motorcycle_brand_model") val motorcycleBrandModel: String = "Motorcycle",
     @SerializedName("motorcycle_cc") val motorcycleCc: Int = 350,
@@ -141,7 +143,17 @@ data class RideConnectionDto(
     @SerializedName("destination") val destination: String = "",
     @SerializedName("travel_date") val travelDate: String = "",
     @SerializedName("budget") val budget: Int = 0,
-    @SerializedName("connected_since") val connectedSince: String = ""
+    @SerializedName("connected_since") val connectedSince: String = "",
+    @SerializedName("team_id") val teamId: Int? = null,
+    @SerializedName("team_name") val teamName: String? = null,
+    @SerializedName("meeting_point") val meetingPoint: String? = null,
+    @SerializedName("meeting_point_lat") val meetingPointLat: Double? = null,
+    @SerializedName("meeting_point_lng") val meetingPointLng: Double? = null,
+    @SerializedName("distance") val distance: String? = null,
+    @SerializedName("duration") val duration: String? = null,
+    @SerializedName("members_count") val membersCount: Int? = null,
+    @SerializedName("riding_status") val ridingStatus: String = "Active",
+    @SerializedName("is_team_owner") val isTeamOwner: Boolean = false
 ) {
     val connection_id: Int get() = connectionId
     val partner_id: Int get() = partnerId
@@ -149,6 +161,7 @@ data class RideConnectionDto(
     val partner_is_verified: Boolean get() = partnerIsVerified
     val partner_city: String get() = partnerCity
     val partner_phone: String get() = partnerPhone
+    val partner_email: String get() = partnerEmail
     val partner_bio: String get() = partnerBio
     val motorcycle_brand_model: String get() = motorcycleBrandModel
     val motorcycle_cc: Int get() = motorcycleCc
@@ -158,4 +171,22 @@ data class RideConnectionDto(
     val start_location: String get() = startLocation
     val travel_date: String get() = travelDate
     val connected_since: String get() = connectedSince
+    val team_id: Int? get() = teamId
+    val team_name: String? get() = teamName
+    val meeting_point: String? get() = meetingPoint
+    val meeting_point_lat: Double? get() = meetingPointLat
+    val meeting_point_lng: Double? get() = meetingPointLng
+    val members_count: Int? get() = membersCount
+    val riding_status: String get() = ridingStatus
+    val is_team_owner: Boolean get() = isTeamOwner
 }
+
+data class MeetingPointResponseDto(
+    @SerializedName("team_id") val teamId: Int? = null,
+    @SerializedName("team_name") val teamName: String? = null,
+    @SerializedName("meeting_point") val meetingPoint: String = "",
+    @SerializedName("latitude") val latitude: Double? = null,
+    @SerializedName("longitude") val longitude: Double? = null,
+    @SerializedName("destination") val destination: String? = null,
+    @SerializedName("starting_point") val startingPoint: String? = null
+)

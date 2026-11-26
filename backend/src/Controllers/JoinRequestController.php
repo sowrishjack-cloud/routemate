@@ -53,6 +53,15 @@ class JoinRequestController {
             $updateReqStmt = $db->prepare('UPDATE team_join_requests SET status = "approved" WHERE id = :id');
             $updateReqStmt->execute(['id' => $requestId]);
 
+            // Sync with rider_connection_requests
+            try {
+                $syncConnStmt = $db->prepare('UPDATE rider_connection_requests SET status = "accepted" WHERE team_id = :team_id AND sender_id = :user_id');
+                $syncConnStmt->execute([
+                    'team_id' => (int)$request['team_id'],
+                    'user_id' => (int)$request['user_id']
+                ]);
+            } catch (\Throwable $e) {}
+
             // 5. Insert member record
             $memberStmt = $db->prepare('
                 INSERT INTO team_members (team_id, user_id, role, status)
@@ -135,6 +144,15 @@ class JoinRequestController {
 
             $updateReqStmt = $db->prepare('UPDATE team_join_requests SET status = "rejected" WHERE id = :id');
             $updateReqStmt->execute(['id' => $requestId]);
+
+            // Sync with rider_connection_requests
+            try {
+                $syncConnStmt = $db->prepare('UPDATE rider_connection_requests SET status = "rejected" WHERE team_id = :team_id AND sender_id = :user_id');
+                $syncConnStmt->execute([
+                    'team_id' => (int)$request['team_id'],
+                    'user_id' => (int)$request['user_id']
+                ]);
+            } catch (\Throwable $e) {}
 
             // Notify applicant
             $notifStmt = $db->prepare('

@@ -89,11 +89,12 @@ data class TeamDto(
     @SerializedName("target") val target: Int? = 6,
     @SerializedName("level") val level: String? = "All levels",
     @SerializedName("description") val description: String? = "",
-    @SerializedName("startingPoint") val startingPoint: String? = "Bengaluru",
-    @SerializedName("distance") val distance: String? = "160 km",
-    @SerializedName("duration") val duration: String? = "3.5 hrs",
-    @SerializedName("meetingPoint") val meetingPoint: String? = "Silk Board Flyover, Bengaluru",
+    @SerializedName("startingPoint") val startingPoint: String? = null,
+    @SerializedName("distance") val distance: String? = null,
+    @SerializedName("duration") val duration: String? = null,
+    @SerializedName("meetingPoint") val meetingPoint: String? = null,
     @SerializedName("status") val status: String? = "open",
+    @SerializedName("leader_id") val leaderId: Int? = null,
     @SerializedName("leaderName") val leaderName: String? = null,
     @SerializedName("leaderIsVerified") val leaderIsVerified: Boolean = false
 ) {
@@ -107,10 +108,10 @@ data class TeamDto(
     val safeTarget: Int get() = target ?: 6
     val safeLevel: String get() = if (level.isNullOrBlank()) "All levels" else level
     val safeDescription: String get() = description ?: ""
-    val safeStartingPoint: String get() = if (startingPoint.isNullOrBlank()) "Bengaluru" else startingPoint
-    val safeDistance: String get() = if (distance.isNullOrBlank()) "160 km" else distance
-    val safeDuration: String get() = if (duration.isNullOrBlank()) "3.5 hrs" else duration
-    val safeMeetingPoint: String get() = if (meetingPoint.isNullOrBlank()) "Silk Board Flyover, Bengaluru" else meetingPoint
+    val safeStartingPoint: String get() = if (startingPoint.isNullOrBlank()) "Location Not Specified" else startingPoint
+    val safeDistance: String get() = if (distance.isNullOrBlank()) "150 km" else distance
+    val safeDuration: String get() = if (duration.isNullOrBlank()) "3 hrs" else duration
+    val safeMeetingPoint: String get() = if (meetingPoint.isNullOrBlank()) "Meeting Point To Be Decided" else meetingPoint
 }
 
 // Home Feed DTOs
@@ -289,6 +290,11 @@ data class NearbyRiderDto(
     @SerializedName("experience") val experience: String? = "Experienced",
     @SerializedName("destination") val destination: String? = "Destination",
     @SerializedName("avatarRes") val avatarRes: String? = "ic_avatar_1",
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("motorcycle_model") val motorcycleModel: String? = null,
+    @SerializedName("location") val location: String? = null,
+    @SerializedName("connection_status") val connectionStatus: String? = "none",
+    @SerializedName("is_verified") val isVerified: Boolean? = false,
     @SerializedName("tripId") val tripId: Int? = 0,
     @SerializedName("title") val title: String? = "Ride",
     @SerializedName("dates") val dates: String? = "Upcoming",
@@ -338,20 +344,20 @@ data class NotificationDto(
 
 // Profile DTO for GET and PUT
 data class ProfileDto(
-    @SerializedName("id") val id: Int? = 1,
-    @SerializedName("email") val email: String? = "arjun@routemate.dev",
-    @SerializedName("full_name") val fullName: String? = "Arjun Kumar",
-    @SerializedName("phone_number") val phoneNumber: String? = "+91 98765 43210",
-    @SerializedName("age") val age: Int? = 28,
-    @SerializedName("city_state") val cityState: String? = "Chennai, Tamil Nadu",
-    @SerializedName("bio") val bio: String? = "Passionate motorcycle tourer who loves coastal routes, hill climb bends, and weekend group rides.",
+    @SerializedName("id") val id: Int? = null,
+    @SerializedName("email") val email: String? = null,
+    @SerializedName("full_name") val fullName: String? = null,
+    @SerializedName("phone_number") val phoneNumber: String? = null,
+    @SerializedName("age") val age: Int? = null,
+    @SerializedName("city_state") val cityState: String? = null,
+    @SerializedName("bio") val bio: String? = null,
     @SerializedName("avatar_url") val avatarUrl: String? = null,
     @SerializedName("theme_preference") val themePreference: String? = "system",
 
-    @SerializedName("riding_experience") val ridingExperience: String? = "Experienced",
-    @SerializedName("years_experience") val yearsExperience: Int? = 5,
-    @SerializedName("motorcycle_brand_model") val motorcycleBrandModel: String? = "Royal Enfield Himalayan 450",
-    @SerializedName("motorcycle_cc") val motorcycleCc: Int? = 452,
+    @SerializedName("riding_experience") val ridingExperience: String? = null,
+    @SerializedName("years_experience") val yearsExperience: Int? = null,
+    @SerializedName("motorcycle_brand_model") val motorcycleBrandModel: String? = null,
+    @SerializedName("motorcycle_cc") val motorcycleCc: Int? = null,
     @SerializedName("riding_styles") val ridingStyles: String? = null,
     @SerializedName("typical_distance") val typicalDistance: String? = "Medium (100-300 km)",
     @SerializedName("preferred_destinations") val preferredDestinations: String? = null,
@@ -440,8 +446,8 @@ data class CreateTeamRequest(
     @SerializedName("budget") val budget: Int = 2500,
     @SerializedName("target") val target: Int = 6,
     @SerializedName("level") val level: String = "All levels",
-    @SerializedName("distance") val distance: String = "160 km",
-    @SerializedName("duration") val duration: String = "3.5 hrs",
+    @SerializedName("distance") val distance: String = "",
+    @SerializedName("duration") val duration: String = "",
     @SerializedName("meeting_point") val meetingPoint: String = "",
     @SerializedName("description") val description: String = ""
 )

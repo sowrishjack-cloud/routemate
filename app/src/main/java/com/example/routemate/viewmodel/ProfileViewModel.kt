@@ -22,24 +22,24 @@ data class ProfileState(
     val isSaving: Boolean = false,
 
     // Personal Information
-    val fullName: String = "Arjun Kumar",
-    val email: String = "arjun@routemate.dev",
-    val phoneNumber: String = "+91 98765 43210",
-    val age: String = "28",
-    val cityState: String = "Chennai, Tamil Nadu",
-    val bio: String = "Passionate motorcycle tourer who loves coastal routes, hill climb bends, and weekend group rides.",
+    val fullName: String = "",
+    val email: String = "",
+    val phoneNumber: String = "",
+    val age: String = "",
+    val cityState: String = "",
+    val bio: String = "",
 
     // Riding Information
-    val ridingExperience: String = "Experienced",
-    val yearsExperience: String = "5",
-    val motorcycleBrandModel: String = "Royal Enfield Himalayan 450",
-    val motorcycleCc: String = "452",
-    val ridingStyles: List<String> = listOf("Adventure", "Touring", "Scenic"),
+    val ridingExperience: String = "Intermediate",
+    val yearsExperience: String = "1",
+    val motorcycleBrandModel: String = "",
+    val motorcycleCc: String = "",
+    val ridingStyles: List<String> = listOf("Adventure", "Touring"),
     val typicalDistance: String = "Medium (100-300 km)",
-    val preferredDestinations: List<String> = listOf("Ooty", "Pondicherry", "Yelagiri", "Goa"),
+    val preferredDestinations: List<String> = emptyList(),
     val preferredGroupSize: String = "Small (2-5 riders)",
     val isOpenToNewTeams: Boolean = true,
-    val isWillingToMentor: Boolean = true,
+    val isWillingToMentor: Boolean = false,
 
     // Trip Preferences & Budget
     val minBudget: String = "1500",
@@ -48,11 +48,11 @@ data class ProfileState(
     val preferredDepartureTime: String = "Early Morning (5:00 AM)",
     val travelPace: String = "Moderate",
     val accommodationPreference: String = "Standard",
-    val startingCity: String = "Chennai",
+    val startingCity: String = "",
 
     // Safety & Preferences
     val helmetGearConfirmed: Boolean = true,
-    val emergencyContactName: String = "Ramesh Kumar",
+    val emergencyContactName: String = "",
     val emergencyContactPhone: String = "+91 98765 00001",
     val preferredLanguage: String = "English / Tamil",
     val shareLiveLocation: Boolean = true,

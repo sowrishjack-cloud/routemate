@@ -4,6 +4,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +24,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,6 +40,7 @@ import com.example.routemate.viewmodel.RideRequestViewModel
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MatchScreen(
     onSelectRider: (Rider) -> Unit,
@@ -59,10 +63,12 @@ fun MatchScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
+        viewModel.loadRiders()
         rideRequestViewModel.loadPendingCount()
         while (true) {
             kotlinx.coroutines.delay(10000)
             rideRequestViewModel.loadPendingCount()
+            viewModel.loadRiders()
         }
     }
 
@@ -80,10 +86,18 @@ fun MatchScreen(
         }
     }
 
-    val destinations = listOf("All", "Ooty", "Coorg", "Munnar", "Goa", "Pondicherry", "Yelagiri", "Kodaikanal", "Leh Ladakh", "Spiti Valley", "Chennai")
+    val destinations = listOf("All", "Ooty", "Coorg", "Kodaikanal", "Munnar", "Chikmagalur", "Goa", "Ladakh", "Manali", "Spiti Valley", "Wayanad", "Pondicherry", "Yelagiri")
     val experienceLevels = listOf("Any", "Beginner", "Intermediate", "Experienced")
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    @Suppress("OPT_IN_USAGE")
+    PullToRefreshBox(
+        isRefreshing = uiState.isLoading,
+        onRefresh = {
+            viewModel.loadRiders()
+            rideRequestViewModel.loadPendingCount()
+        },
+        modifier = Modifier.fillMaxSize()
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -301,7 +315,7 @@ fun MatchScreen(
                     leadingIcon = { Icon(Icons.Default.Search, tint = if (isDark) Cyan else OceanBlue, contentDescription = null) },
                     trailingIcon = {
                         if (uiState.destination.isNotBlank()) {
-                            IconButton(onClick = { viewModel.setDestination("") }) {
+                            IconButton(onClick = { viewModel.clearDestination() }) {
                                 Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.Gray)
                             }
                         }
@@ -316,6 +330,68 @@ fun MatchScreen(
                         unfocusedTextColor = if (isDark) DarkTextPrimary else DeepNavy
                     )
                 )
+
+                // Dynamic Nominatim Geocoding Autocomplete Overlay
+                if (uiState.isSearchingSuggestions) {
+                    Surface(
+                        color = if (isDark) DarkSurfaceVariant else Color(0xFFF1F5F9),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Cyan, strokeWidth = 2.dp)
+                            Text("Searching Indian destinations...", fontSize = 12.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
+                        }
+                    }
+                } else if (uiState.suggestions.isNotEmpty()) {
+                    Surface(
+                        color = if (isDark) DarkSurfaceVariant else Color.White,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, (if (isDark) Cyan else OceanBlue).copy(alpha = 0.4f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            uiState.suggestions.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { viewModel.selectSuggestion(item) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Place,
+                                        contentDescription = null,
+                                        tint = if (isDark) Cyan else OceanBlue,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.displayName.split(",").firstOrNull()?.trim() ?: item.displayName,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = if (isDark) DarkTextPrimary else DeepNavy
+                                        )
+                                        Text(
+                                            text = item.displayName,
+                                            fontSize = 11.sp,
+                                            color = if (isDark) DarkTextSecondary else Color.Gray,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = (if (isDark) DarkBorder else IceBlue).copy(alpha = 0.5f))
+                            }
+                        }
+                    }
+                }
 
                 // Destination Quick Chips
                 Row(
@@ -440,12 +516,28 @@ fun MatchScreen(
                 color = if (isDark) DarkTextPrimary else DeepNavy
             )
 
-            if (uiState.isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = Cyan
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (uiState.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = Cyan
+                    )
+                }
+                IconButton(
+                    onClick = { viewModel.loadRiders() },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Refresh",
+                        tint = if (isDark) Cyan else OceanBlue,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 
@@ -557,6 +649,7 @@ fun MatchScreen(
     // SEND RIDE REQUEST DIALOG
     if (riderToConnect != null) {
         val targetRider = riderToConnect!!
+        var requestDestination by remember(targetRider) { mutableStateOf(targetRider.destination) }
         AlertDialog(
             onDismissRequest = { riderToConnect = null },
             containerColor = if (isDark) DarkSurface else Color.White,
@@ -609,10 +702,10 @@ fun MatchScreen(
                     )
 
                     OutlinedTextField(
-                        value = targetRider.destination,
-                        onValueChange = { },
-                        readOnly = true,
-                        label = { Text("Destination") },
+                        value = requestDestination,
+                        onValueChange = { requestDestination = it },
+                        label = { Text("Trip Destination") },
+                        placeholder = { Text("e.g. Pondicherry") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp)
@@ -652,12 +745,13 @@ fun MatchScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val receiverId = targetRider.id.toIntOrNull() ?: 1
+                        val receiverId = targetRider.id.toIntOrNull() ?: return@Button
                         val budgetInt = proposedBudget.toIntOrNull() ?: targetRider.budget
+                        val finalDestination = requestDestination.trim().ifBlank { targetRider.destination }
                         rideRequestViewModel.sendRideRequest(
                             receiverId = receiverId,
                             startLocation = startLocation,
-                            destination = targetRider.destination,
+                            destination = finalDestination,
                             travelDate = travelDate,
                             proposedBudget = budgetInt,
                             message = message,

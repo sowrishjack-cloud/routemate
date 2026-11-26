@@ -26,7 +26,15 @@ data class OsrmRouteResultDto(
     val distanceKm: Double,
     val durationMinutes: Double,
     val steps: List<OsrmStepDto> = emptyList()
-)
+) {
+    val durationFormatted: String
+        get() {
+            val totalMins = durationMinutes.toInt()
+            val hours = totalMins / 60
+            val mins = totalMins % 60
+            return if (hours > 0) "${hours} hr${if (hours > 1) "s" else ""} ${mins} min" else "${mins} mins"
+        }
+}
 
 object DynamicRoutingEngine {
     private val memoryGeocodeCache = mutableMapOf<String, CoordinatesDto>()
@@ -74,6 +82,86 @@ object DynamicRoutingEngine {
         val fallback = "Highway Rest Area (${String.format("%.2f", lat)}, ${String.format("%.2f", lon)})"
         memoryReverseCache[roundedKey] = fallback
         fallback
+    }
+
+    /**
+     * Reverse-geocodes coordinates for a Meeting Point, falling back to "Dropped pin"
+     */
+    suspend fun reverseGeocodeForMeetingPoint(lat: Double, lon: Double): String = withContext(Dispatchers.IO) {
+        try {
+            val url = "https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lon&format=jsonv2"
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            conn.setRequestProperty("User-Agent", "RouteMate-Motorcycle-App/1.0 (Android Native)")
+
+            if (conn.responseCode == 200) {
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                val obj = JSONObject(text)
+                val address = obj.optJSONObject("address")
+                val road = address?.optString("road", "")?.takeIf { it.isNotBlank() }
+                val suburb = address?.optString("suburb", "")?.takeIf { it.isNotBlank() }
+                val town = (address?.optString("town", "") ?: address?.optString("village", ""))?.takeIf { it.isNotBlank() }
+                val city = address?.optString("city", "")?.takeIf { it.isNotBlank() }
+                val name = obj.optString("name", "").takeIf { it.isNotBlank() }
+
+                val label = when {
+                    name != null && town != null -> "$name, $town"
+                    name != null && city != null -> "$name, $city"
+                    road != null && town != null -> "$road, $town"
+                    road != null && suburb != null -> "$road, $suburb"
+                    road != null && city != null -> "$road, $city"
+                    town != null -> town
+                    city != null -> city
+                    name != null -> name
+                    else -> "Dropped pin"
+                }
+                return@withContext label
+            }
+        } catch (_: Throwable) {}
+        "Dropped pin"
+    }
+
+    /**
+     * Synchronous fast lookup for cached or popular coordinates
+     */
+    fun getQuickCoords(query: String): CoordinatesDto? {
+        val clean = query.trim().lowercase()
+        if (clean.isBlank()) return null
+        memoryGeocodeCache[clean]?.let { return it }
+        return when {
+            clean.contains("chennai") || clean.contains("madras") -> CoordinatesDto(13.0827, 80.2707)
+            clean.contains("ooty") || clean.contains("udhagamandalam") -> CoordinatesDto(11.4102, 76.6950)
+            clean.contains("coorg") || clean.contains("kodagu") || clean.contains("madikeri") -> CoordinatesDto(12.4244, 75.7382)
+            clean.contains("munnar") -> CoordinatesDto(10.0889, 77.0595)
+            clean.contains("goa") || clean.contains("panaji") -> CoordinatesDto(15.2993, 74.1240)
+            clean.contains("pondi") || clean.contains("puducherry") -> CoordinatesDto(11.9416, 79.8083)
+            clean.contains("yelagiri") -> CoordinatesDto(12.5833, 78.6333)
+            clean.contains("leh") || clean.contains("ladakh") -> CoordinatesDto(34.1526, 77.5771)
+            clean.contains("spiti") || clean.contains("kaza") -> CoordinatesDto(32.2461, 78.0349)
+            clean.contains("araku") -> CoordinatesDto(18.3333, 82.8833)
+            clean.contains("bengaluru") || clean.contains("bangalore") -> CoordinatesDto(12.9716, 77.5946)
+            clean.contains("pune") -> CoordinatesDto(18.5204, 73.8567)
+            clean.contains("mahabaleshwar") -> CoordinatesDto(17.9240, 73.6580)
+            clean.contains("mumbai") || clean.contains("bombay") -> CoordinatesDto(19.0760, 72.8777)
+            clean.contains("coimbatore") -> CoordinatesDto(11.0168, 76.9558)
+            clean.contains("kodaikanal") -> CoordinatesDto(10.2381, 77.4892)
+            clean.contains("hyderabad") -> CoordinatesDto(17.3850, 78.4867)
+            clean.contains("mysore") || clean.contains("mysuru") -> CoordinatesDto(12.2958, 76.6394)
+            clean.contains("kochi") || clean.contains("cochin") -> CoordinatesDto(9.9312, 76.2673)
+            clean.contains("wayanad") -> CoordinatesDto(11.6854, 76.1320)
+            clean.contains("vellore") -> CoordinatesDto(12.9165, 79.1325)
+            clean.contains("salem") -> CoordinatesDto(11.6643, 78.1460)
+            clean.contains("delhi") || clean.contains("new delhi") -> CoordinatesDto(28.6139, 77.2090)
+            clean.contains("manali") -> CoordinatesDto(32.2432, 77.1892)
+            clean.contains("jaipur") -> CoordinatesDto(26.9124, 75.7873)
+            clean.contains("shimla") -> CoordinatesDto(31.1048, 77.1734)
+            clean.contains("tambaram") -> CoordinatesDto(12.9249, 80.1000)
+            clean.contains("khandala") -> CoordinatesDto(18.7500, 73.3667)
+            clean.contains("lonavala") -> CoordinatesDto(18.7557, 73.4091)
+            clean.contains("chikmagalur") -> CoordinatesDto(13.3161, 75.7720)
+            else -> null
+        }
     }
 
     /**
@@ -162,11 +250,11 @@ object DynamicRoutingEngine {
         if (query.trim().length < 2) return@withContext emptyList()
         try {
             val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-            val url = "https://nominatim.openstreetmap.org/search?q=$encoded&format=jsonv2&limit=5"
+            val url = "https://nominatim.openstreetmap.org/search?q=$encoded&countrycodes=in&format=jsonv2&limit=5"
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 6000
             conn.readTimeout = 6000
-            conn.setRequestProperty("User-Agent", "RouteMate-Motorcycle-App/1.0")
+            conn.setRequestProperty("User-Agent", "RouteMate-Motorcycle-App/1.0 (Android Native)")
 
             if (conn.responseCode == 200) {
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
@@ -184,6 +272,20 @@ object DynamicRoutingEngine {
             }
         } catch (_: Throwable) {}
         emptyList()
+    }
+
+    /**
+     * Helper overload to fetch road route by origin and destination place names
+     */
+    suspend fun fetchOsrmRoadRoute(startName: String, destName: String): OsrmRouteResultDto? = withContext(Dispatchers.IO) {
+        try {
+            val startCoords = geocodeLocation(startName)
+            val destCoords = geocodeLocation(destName)
+            val result = fetchOsrmRoadRoute(listOf(startCoords, destCoords))
+            result.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /**

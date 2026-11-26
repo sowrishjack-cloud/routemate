@@ -16,7 +16,7 @@ class JWT {
 
     public static function generate(array $payload): string {
         $secret = getenv('JWT_SECRET') ?: 'routemate_super_secret_jwt_key_development_2026_xyz';
-        $exp = (int)(getenv('JWT_EXPIRATION') ?: 604800);
+        $exp = (int)(getenv('JWT_EXPIRATION') ?: 2592000); // 30 days
         $issuer = getenv('JWT_ISSUER') ?: 'RouteMateAuth';
 
         $header = [
@@ -60,6 +60,30 @@ class JWT {
             return null;
         }
 
+        return $payload;
+    }
+
+    /**
+     * Verifies HMAC signature even if exp has recently passed (within 30-day refresh grace).
+     */
+    public static function verifyForRefresh(string $token): ?array {
+        $secret = getenv('JWT_SECRET') ?: 'routemate_super_secret_jwt_key_development_2026_xyz';
+        $parts = explode('.', $token);
+        if (count($parts) !== 3) return null;
+
+        [$headerB64, $payloadB64, $signatureB64] = $parts;
+        $expectedSig = hash_hmac('sha256', "{$headerB64}.{$payloadB64}", $secret, true);
+        if (!hash_equals(self::base64UrlEncode($expectedSig), $signatureB64)) {
+            return null;
+        }
+
+        $payload = json_decode(self::base64UrlDecode($payloadB64), true);
+        if (!$payload || !isset($payload['user_id'])) return null;
+
+        $exp = (int)($payload['exp'] ?? 0);
+        if ($exp > 0 && (time() - $exp) > 2592000) {
+            return null;
+        }
         return $payload;
     }
 }

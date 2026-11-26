@@ -257,6 +257,32 @@ fun IncomingRideRequestsScreen(
                 ) {
                     CircularProgressIndicator(color = Cyan)
                 }
+            } else if (uiState.errorMessage != null && uiState.incomingRequests.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = if (isDark) DarkSurface else Color.White)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(44.dp))
+                            Text("Unable to Load Incoming Requests", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = if (isDark) DarkTextPrimary else DeepNavy)
+                            Text(uiState.errorMessage ?: "Please check your connection.", fontSize = 13.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
+                            Button(onClick = { viewModel.loadIncomingRequests() }, colors = ButtonDefaults.buttonColors(containerColor = if (isDark) Cyan else OceanBlue)) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Retry", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             } else if (currentList.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -543,20 +569,20 @@ private fun DetailedIncomingRequestCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. SENDER HEADER: Profile Pic, Full Name, Verified Badge, Rating, Starting City
+            // TOP SECTION: Rider profile image, name, location, rating & reviews
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Profile Avatar
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
@@ -569,11 +595,14 @@ private fun DetailedIncomingRequestCard(
                             text = sender?.name?.take(2)?.uppercase() ?: "RM",
                             color = Cyan,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
+                            fontSize = 16.sp
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -581,20 +610,22 @@ private fun DetailedIncomingRequestCard(
                             Text(
                                 text = sender?.name ?: "Unknown Rider",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = if (isDark) DarkTextPrimary else DeepNavy
+                                fontSize = 15.sp,
+                                color = if (isDark) DarkTextPrimary else DeepNavy,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             if (sender?.is_verified == true) {
                                 Icon(
                                     Icons.Default.Verified,
                                     contentDescription = "Verified Rider",
                                     tint = if (isDark) Cyan else OceanBlue,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
 
-                        // Rating & Reviews
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -603,25 +634,27 @@ private fun DetailedIncomingRequestCard(
                                 Icons.Default.Star,
                                 contentDescription = null,
                                 tint = Color(0xFFFFB300),
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = "${sender?.rating ?: 5.0} (${sender?.review_count ?: 0} reviews)",
+                                text = "${sender?.rating ?: 5.0} (${sender?.review_count ?: 0})",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) DarkTextSecondary else Color.DarkGray
+                                color = if (isDark) DarkTextSecondary else Color.DarkGray,
+                                softWrap = false
                             )
                             Text("•", fontSize = 11.sp, color = Color.Gray)
                             Text(
-                                text = "From: ${if (sender?.city?.isNotBlank() == true) sender.city else request.start_location}",
+                                text = if (sender?.city?.isNotBlank() == true) sender.city else request.start_location,
                                 fontSize = 11.sp,
-                                color = if (isDark) DarkTextSecondary else Color.Gray
+                                color = if (isDark) DarkTextSecondary else Color.Gray,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
 
-                // Request Sent Date / Time ago
                 Surface(
                     color = if (isDark) DarkSurfaceVariant else Color(0xFFF0F4FA),
                     shape = RoundedCornerShape(8.dp)
@@ -631,51 +664,63 @@ private fun DetailedIncomingRequestCard(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isDark) DarkTextSecondary else Color.Gray,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
 
-            // 2. MOTORCYCLE MODEL & RIDING EXPERIENCE
+            // MIDDLE SECTION: Motorcycle name, Engine capacity, Experience level
             Surface(
                 color = if (isDark) DarkSurfaceVariant else Color(0xFFF4F7FC),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             Icons.Default.TwoWheeler,
                             contentDescription = null,
                             tint = if (isDark) Cyan else OceanBlue,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "${sender?.motorcycle_brand_model ?: "Motorcycle"} (${sender?.motorcycle_cc ?: 350} CC)",
+                            text = "${sender?.motorcycle_brand_model ?: "Motorcycle"} • ${sender?.motorcycle_cc ?: 350} CC",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isDark) DarkTextPrimary else DeepNavy
+                            color = if (isDark) DarkTextPrimary else DeepNavy,
+                            lineHeight = 16.sp
                         )
                     }
 
-                    Text(
-                        text = "Exp: ${sender?.riding_experience ?: "Intermediate"}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isDark) Cyan else OceanBlue
-                    )
+                    Surface(
+                        color = (if (isDark) Cyan else OceanBlue).copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = sender?.riding_experience?.ifBlank { "Intermediate" } ?: "Intermediate",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Cyan else OceanBlue,
+                            softWrap = false,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
-            // 3. ROUTE, DESTINATION, TRAVEL DATE & PROPOSED BUDGET
+            // TRIP SECTION: Starting location -> Destination, Travel dates, Budget
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -690,27 +735,49 @@ private fun DetailedIncomingRequestCard(
                     )
                     .padding(12.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Place,
+                            contentDescription = null,
+                            tint = if (isDark) Cyan else OceanBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "${request.start_location} → ${request.destination}",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.sp,
+                            color = if (isDark) DarkTextPrimary else DeepNavy,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                Icons.Default.Place,
+                                Icons.Default.CalendarToday,
                                 contentDescription = null,
-                                tint = if (isDark) Cyan else OceanBlue,
-                                modifier = Modifier.size(16.dp)
+                                tint = if (isDark) DarkTextSecondary else Color.Gray,
+                                modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                text = "${request.start_location} → ${request.destination}",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.sp,
-                                color = if (isDark) DarkTextPrimary else DeepNavy
+                                text = request.travel_date.ifBlank { "Flexible dates" },
+                                fontSize = 11.sp,
+                                color = if (isDark) DarkTextSecondary else Color.DarkGray,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
 
@@ -719,26 +786,11 @@ private fun DetailedIncomingRequestCard(
                                 text = "Budget: ₹${request.proposed_budget}",
                                 fontWeight = FontWeight.Black,
                                 fontSize = 13.sp,
-                                color = if (isDark) Cyan else OceanBlue
+                                color = if (isDark) Cyan else OceanBlue,
+                                softWrap = false,
+                                maxLines = 1
                             )
                         }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.CalendarToday,
-                            contentDescription = null,
-                            tint = if (isDark) DarkTextSecondary else Color.Gray,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = "Travel Date: ${request.travel_date}",
-                            fontSize = 11.sp,
-                            color = if (isDark) DarkTextSecondary else Color.DarkGray
-                        )
                     }
                 }
             }

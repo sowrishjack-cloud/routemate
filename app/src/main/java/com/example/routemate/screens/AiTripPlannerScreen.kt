@@ -2,6 +2,7 @@ package com.example.routemate.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.location.Geocoder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -38,6 +39,10 @@ import com.example.routemate.data.remote.DynamicRoutingEngine
 import com.example.routemate.data.remote.GeocodingCache
 import com.example.routemate.data.remote.GeneratedTripPlanDto
 import com.example.routemate.data.remote.OsrmRouteResultDto
+import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.services.LiveLocationHolder
 import com.example.routemate.ui.theme.*
@@ -80,16 +85,73 @@ fun AiTripPlannerScreen(
     var showBikeDropdown by remember { mutableStateOf(false) }
     var startCoords by remember { mutableStateOf<CoordinatesDto?>(null) }
     var destCoords by remember { mutableStateOf<CoordinatesDto?>(null) }
+    var previewRouteCoordinates by remember { mutableStateOf<List<List<Double>>>(emptyList()) }
     var isCalculatingRoute by remember { mutableStateOf(false) }
     var routeCalculationError by remember { mutableStateOf<String?>(null) }
 
     val gpsData by LiveLocationHolder.locationFlow.collectAsState()
+    val fusedClient = remember { LocationServices.getFusedLocationProviderClient(context) }
+    var isDetectingGps by remember { mutableStateOf(false) }
+
+    val applyLocationAndRoute: (Double, Double) -> Unit = { lat, lng ->
+        scope.launch(Dispatchers.IO) {
+            try {
+                val geocoder = Geocoder(context, Locale.getDefault())
+                @Suppress("DEPRECATION")
+                val addresses = geocoder.getFromLocation(lat, lng, 1)
+                val addr = addresses?.firstOrNull()
+                val placeName = addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea ?: String.format(Locale.US, "%.4f, %.4f", lat, lng)
+                withContext(Dispatchers.Main) {
+                    viewModel.updateStartLocation(placeName)
+                    startCoords = CoordinatesDto(lat, lng)
+                    routeCalculationError = null
+                    isDetectingGps = false
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    val fallback = String.format(Locale.US, "%.4f, %.4f", lat, lng)
+                    viewModel.updateStartLocation(fallback)
+                    startCoords = CoordinatesDto(lat, lng)
+                    routeCalculationError = null
+                    isDetectingGps = false
+                }
+            }
+        }
+    }
+
+    val detectCurrentLocation: () -> Unit = {
+        isDetectingGps = true
+        routeCalculationError = null
+        try {
+            fusedClient.lastLocation.addOnSuccessListener { loc ->
+                if (loc != null) {
+                    applyLocationAndRoute(loc.latitude, loc.longitude)
+                } else if (gpsData.latitude != 0.0) {
+                    applyLocationAndRoute(gpsData.latitude, gpsData.longitude)
+                } else {
+                    isDetectingGps = false
+                    routeCalculationError = "GPS position not yet available. Please ensure device location is on."
+                }
+            }.addOnFailureListener {
+                if (gpsData.latitude != 0.0) {
+                    applyLocationAndRoute(gpsData.latitude, gpsData.longitude)
+                } else {
+                    isDetectingGps = false
+                    routeCalculationError = "Failed to retrieve device location: ${it.message}"
+                }
+            }
+        } catch (e: SecurityException) {
+            isDetectingGps = false
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted && gpsData.latitude != 0.0) {
-            viewModel.updateStartLocation("My GPS Location (${String.format("%.4f", gpsData.latitude)}, ${String.format("%.4f", gpsData.longitude)})")
+        if (granted) {
+            detectCurrentLocation()
+        } else {
+            routeCalculationError = "Location permission is required to detect current location."
         }
     }
 
@@ -101,8 +163,16 @@ fun AiTripPlannerScreen(
 
     LaunchedEffect(uiState.startLocation, uiState.destination) {
         scope.launch {
-            startCoords = GeocodingCache.getCoordinates(uiState.startLocation)
-            destCoords = GeocodingCache.getCoordinates(uiState.destination)
+            val s = DynamicRoutingEngine.geocodeLocation(uiState.startLocation)
+            val d = DynamicRoutingEngine.geocodeLocation(uiState.destination)
+            startCoords = s
+            destCoords = d
+            if (s.lat != 0.0 && d.lat != 0.0) {
+                val routeRes = DynamicRoutingEngine.fetchOsrmRoadRoute(listOf(s, d))
+                routeRes.onSuccess { data ->
+                    previewRouteCoordinates = data.coordinates
+                }
+            }
         }
     }
 
@@ -110,13 +180,13 @@ fun AiTripPlannerScreen(
         val start = uiState.startLocation.trim()
         val dest = uiState.destination.trim()
         val bike = uiState.bikeModel.trim()
-        val mileage = uiState.bikeMileage.toDoubleOrNull() ?: 0.0
-        val fuelPrice = uiState.fuelPrice.toDoubleOrNull() ?: 0.0
-        val budget = uiState.budget.toDoubleOrNull() ?: 0.0
+        val mileage = uiState.bikeMileage.toDoubleOrNull()
+        val fuelPrice = uiState.fuelPrice.toDoubleOrNull()
+        val budget = uiState.budget.toDoubleOrNull()
 
         when {
             start.isBlank() -> {
-                routeCalculationError = "Please enter a valid starting location."
+                routeCalculationError = "Please enter or detect your starting location."
             }
             dest.isBlank() -> {
                 routeCalculationError = "Please enter a destination city."
@@ -127,14 +197,14 @@ fun AiTripPlannerScreen(
             bike.isBlank() -> {
                 routeCalculationError = "Please select or enter your motorcycle model."
             }
-            mileage <= 0.0 -> {
-                routeCalculationError = "Please enter valid fuel mileage (greater than 0 km/L)."
+            mileage == null || mileage <= 0.0 -> {
+                routeCalculationError = "Please enter valid fuel mileage in km/L (e.g. 35.0)."
             }
-            fuelPrice <= 0.0 -> {
-                routeCalculationError = "Please enter valid fuel price (greater than ₹0/L)."
+            fuelPrice == null || fuelPrice <= 0.0 -> {
+                routeCalculationError = "Please enter current fuel price in ₹/L (e.g. 102.50)."
             }
-            budget <= 0.0 -> {
-                routeCalculationError = "Please enter a valid target budget (greater than ₹0)."
+            budget == null || budget <= 0.0 -> {
+                routeCalculationError = "Please enter a target budget in ₹ (e.g. 5000)."
             }
             else -> {
                 routeCalculationError = null
@@ -215,9 +285,9 @@ fun AiTripPlannerScreen(
             DestinationPreset("Rishikesh", "Chopta", 3, "7500", "Royal Enfield Himalayan 450"),
             DestinationPreset("Srinagar", "Gurez Valley", 4, "12000", "BMW G310GS"),
             DestinationPreset("Chennai", "Ooty", 3, "6500", "Royal Enfield Himalayan 450"),
-            DestinationPreset("Bengaluru", "Coorg", 2, "4500", "KTM 390 Adventure"),
+            DestinationPreset("Mysuru", "Coorg", 2, "4500", "KTM 390 Adventure"),
             DestinationPreset("Coimbatore", "Munnar", 3, "5000", "BMW G310GS"),
-            DestinationPreset("Bengaluru", "Goa", 4, "9000", "Triumph Scrambler 400X"),
+            DestinationPreset("Pune", "Goa", 4, "9000", "Triumph Scrambler 400X"),
             DestinationPreset("Siliguri", "Gurudongmar Lake", 5, "22000", "Royal Enfield Himalayan 450"),
             DestinationPreset("Guwahati", "Tawang", 5, "16000", "Royal Enfield Himalayan 450"),
             DestinationPreset("Chennai", "Pondicherry", 2, "3000", "Royal Enfield Hunter 350")
@@ -334,46 +404,54 @@ fun AiTripPlannerScreen(
                     )
 
                     // Starting Location with Auto-detect GPS button
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = uiState.startLocation,
-                                onValueChange = { viewModel.updateStartLocation(it) },
-                                label = { Text("Starting Location") },
-                                placeholder = { Text("e.g. Chennai, Bengaluru") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.TripOrigin, contentDescription = null, tint = OceanBlue)
-                                },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Cyan,
-                                    unfocusedBorderColor = if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1)
-                                )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = uiState.startLocation,
+                            onValueChange = { viewModel.updateStartLocation(it) },
+                            label = { Text("Starting Location") },
+                            placeholder = { Text("e.g. Coimbatore, Bengaluru, Chennai") },
+                            leadingIcon = {
+                                Icon(Icons.Default.TripOrigin, contentDescription = null, tint = OceanBlue)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Cyan,
+                                unfocusedBorderColor = if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1)
                             )
+                        )
 
-                            IconButton(
-                                onClick = {
-                                    val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                    if (hasFine) {
-                                        if (gpsData.latitude != 0.0) {
-                                            viewModel.updateStartLocation("Chennai GPS (13.08, 80.27)")
-                                        } else {
-                                            viewModel.updateStartLocation("Chennai")
-                                        }
-                                    } else {
-                                        permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(OceanBlue.copy(alpha = 0.12f))
-                            ) {
-                                Icon(Icons.Default.MyLocation, contentDescription = "Auto GPS", tint = OceanBlue)
+                        OutlinedButton(
+                            onClick = {
+                                val hasFine = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.ACCESS_FINE_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasFine) {
+                                    detectCurrentLocation()
+                                } else {
+                                    permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, if (isDark) Cyan.copy(alpha = 0.5f) else OceanBlue.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (isDark) Cyan else OceanBlue
+                            )
+                        ) {
+                            if (isDetectingGps) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Cyan
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Detecting Current GPS Location...", fontSize = 12.sp)
+                            } else {
+                                Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("📍 Start From My Location", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -459,7 +537,7 @@ fun AiTripPlannerScreen(
                             destCoords = destCoords,
                             startName = uiState.startLocation,
                             destName = uiState.destination,
-                            coordinates = uiState.generatedPlan?.primaryRouteGeometry ?: emptyList(),
+                            coordinates = if (previewRouteCoordinates.isNotEmpty()) previewRouteCoordinates else (uiState.generatedPlan?.primaryRouteGeometry ?: emptyList()),
                             heightDp = 160,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -480,6 +558,7 @@ fun AiTripPlannerScreen(
                             value = uiState.bikeModel,
                             onValueChange = { viewModel.updateBikeModel(it) },
                             label = { Text("Motorcycle Model") },
+                            placeholder = { Text("e.g. Royal Enfield Himalayan 450") },
                             leadingIcon = { Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = OceanBlue) },
                             trailingIcon = {
                                 IconButton(onClick = { showBikeDropdown = !showBikeDropdown }) {
@@ -515,8 +594,14 @@ fun AiTripPlannerScreen(
                     ) {
                         OutlinedTextField(
                             value = uiState.bikeMileage,
-                            onValueChange = { viewModel.updateBikeMileage(it) },
-                            label = { Text("Mileage (km/L)") },
+                            onValueChange = { input ->
+                                val clean = input.filter { it.isDigit() || it == '.' }
+                                if (clean.count { it == '.' } <= 1) {
+                                    viewModel.updateBikeMileage(clean)
+                                }
+                            },
+                            label = { Text("Mileage (km/L) *") },
+                            placeholder = { Text("e.g. 35.0") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
                             singleLine = true,
@@ -525,8 +610,14 @@ fun AiTripPlannerScreen(
 
                         OutlinedTextField(
                             value = uiState.fuelPrice,
-                            onValueChange = { viewModel.updateFuelPrice(it) },
-                            label = { Text("Fuel Price (₹/L)") },
+                            onValueChange = { input ->
+                                val clean = input.filter { it.isDigit() || it == '.' }
+                                if (clean.count { it == '.' } <= 1) {
+                                    viewModel.updateFuelPrice(clean)
+                                }
+                            },
+                            label = { Text("Fuel Price (₹/L) *") },
+                            placeholder = { Text("e.g. 102.50") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f),
                             singleLine = true,
@@ -571,8 +662,12 @@ fun AiTripPlannerScreen(
 
                     OutlinedTextField(
                         value = uiState.budget,
-                        onValueChange = { viewModel.updateBudget(it) },
-                        label = { Text("Target Budget (₹)") },
+                        onValueChange = { input ->
+                            val clean = input.filter { it.isDigit() }
+                            viewModel.updateBudget(clean)
+                        },
+                        label = { Text("Target Budget (₹) *") },
+                        placeholder = { Text("e.g. 5000") },
                         leadingIcon = { Icon(Icons.Default.CurrencyRupee, contentDescription = null, tint = Color(0xFF2E7D32)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),

@@ -14,6 +14,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -42,6 +44,7 @@ import com.example.routemate.models.AppSettingsState
 import com.example.routemate.ui.theme.*
 import com.example.routemate.viewmodel.EmergencyViewModel
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,45 +116,7 @@ fun EmergencySosScreen(
         label = "pulseScale"
     )
 
-    // Press and hold timer state (strictly 1.5 seconds)
-    var isPressing by remember { mutableStateOf(false) }
-    var pressProgress by remember { mutableFloatStateOf(0f) }
     var showConfirmDialog by remember { mutableStateOf(false) }
-
-    // Cooldown / debounce to prevent accidental repeated activations
-    var lastActivatedTime by remember { mutableLongStateOf(0L) }
-
-    LaunchedEffect(isPressing) {
-        if (isPressing) {
-            val startTime = System.currentTimeMillis()
-            val holdDuration = 1500L
-            while (isPressing && pressProgress < 1f) {
-                val elapsed = System.currentTimeMillis() - startTime
-                pressProgress = (elapsed.toFloat() / holdDuration).coerceIn(0f, 1f)
-                if (pressProgress >= 1f) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastActivatedTime > 3000L) {
-                        lastActivatedTime = now
-                        // 1.5s Hold Complete -> Activate SOS & transmit to backend
-                        isSosActivated = true
-                        viewModel.triggerEmergencyAlert(
-                            type = selectedType,
-                            latitude = currentLocation?.latitude,
-                            longitude = currentLocation?.longitude,
-                            address = if (currentLocation != null) "GPS Lat: ${currentLocation?.latitude}, Lng: ${currentLocation?.longitude}" else null,
-                            message = customMessage.ifBlank { null },
-                            notifyTeam = notifyTeamMembers
-                        )
-                    }
-                    isPressing = false
-                    pressProgress = 0f
-                }
-                delay(25)
-            }
-        } else {
-            pressProgress = 0f
-        }
-    }
 
     // Google Maps Link
     val mapLink = currentLocation?.let { "https://maps.google.com/?q=${it.latitude},${it.longitude}" }
@@ -512,11 +477,13 @@ fun EmergencySosScreen(
                     }
                 }
 
-                // Large SOS Button with 1.5s Hold Interaction
+                // Large SOS Button with Immediate Tap Confirmation Flow
                 Box(
                     modifier = Modifier
                         .size(190.dp)
-                        .scale(if (isPressing) 1f else pulseScale),
+                        .scale(pulseScale)
+                        .clip(CircleShape)
+                        .clickable { showConfirmDialog = true },
                     contentAlignment = Alignment.Center
                 ) {
                     // Outer Red Glow
@@ -527,42 +494,18 @@ fun EmergencySosScreen(
                             .background(Color(0xFFDC2626).copy(alpha = 0.2f))
                     )
 
-                    // Hold Progress Ring (Visual hold-progress indicator)
-                    if (pressProgress > 0f) {
-                        CircularProgressIndicator(
-                            progress = { pressProgress },
-                            modifier = Modifier.fillMaxSize(),
-                            color = Color(0xFFDC2626),
-                            strokeWidth = 7.dp
-                        )
-                    }
-
                     // Inner Main SOS Button
                     Box(
                         modifier = Modifier
                             .size(150.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFDC2626))
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onPress = {
-                                        isPressing = true
-                                        tryAwaitRelease()
-                                        // Cancel activation if user releases before 1.5s
-                                        isPressing = false
-                                    },
-                                    onTap = {
-                                        // Single tap requires confirmation dialog
-                                        showConfirmDialog = true
-                                    }
-                                )
-                            },
+                            .background(Color(0xFFDC2626)),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("SOS", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black)
                             Text(
-                                if (isPressing) "HOLD..." else "HOLD 1.5s",
+                                "TAP FOR SOS",
                                 color = Color.White.copy(alpha = 0.95f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -572,10 +515,11 @@ fun EmergencySosScreen(
                 }
 
                 Text(
-                    "Press and hold for 1.5s to trigger emergency activation.",
+                    "Tap the SOS button to immediately review and confirm emergency activation.",
                     fontSize = 12.sp,
                     color = if (isDark) DarkTextSecondary else Color.Gray,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
                 )
 
                 // Quick Call Ambulance & Police Shortcuts
@@ -746,9 +690,58 @@ fun EmergencySosScreen(
     if (showConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
-            title = { Text("Confirm Emergency SOS", fontWeight = FontWeight.Bold, color = Color(0xFFDC2626)) },
+            containerColor = if (isDark) DarkSurface else Color.White,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFDC2626),
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Confirm Emergency SOS",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    color = Color(0xFFDC2626),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
             text = {
-                Text("Are you sure you want to activate RouteMate SOS ($selectedType)? This will log the emergency event and open immediate emergency calling options.")
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "You are about to activate an Emergency SOS Alert.",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isDark) DarkTextPrimary else DeepNavy
+                    )
+                    Surface(
+                        color = Color(0xFFDC2626).copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text("Emergency Type: $selectedType", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFFDC2626))
+                            if (customMessage.isNotBlank()) {
+                                Text("Note: $customMessage", fontSize = 11.sp, color = if (isDark) DarkTextSecondary else Color.DarkGray)
+                            }
+                            if (currentLocation != null) {
+                                Text("GPS: ${String.format(Locale.US, "%.4f", currentLocation?.latitude)}, ${String.format(
+                                    Locale.US, "%.4f", currentLocation?.longitude)}", fontSize = 11.sp, color = OceanBlue)
+                            }
+                        }
+                    }
+                    Text(
+                        text = "This will log the SOS event and enable direct 112/108 calling, SMS, and location sharing.",
+                        fontSize = 11.sp,
+                        color = if (isDark) DarkTextSecondary else Color.Gray
+                    )
+                }
             },
             confirmButton = {
                 Button(
@@ -764,13 +757,24 @@ fun EmergencySosScreen(
                             notifyTeam = notifyTeamMembers
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("YES, ACTIVATE SOS", fontWeight = FontWeight.Bold)
+                    Icon(Icons.Default.Sos, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("SEND SOS NOW", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmDialog = false }) { Text("Cancel") }
+                OutlinedButton(
+                    onClick = { showConfirmDialog = false },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color.Gray),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Cancel", color = Color.Gray, fontWeight = FontWeight.Bold)
+                }
             }
         )
     }

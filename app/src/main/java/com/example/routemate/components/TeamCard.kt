@@ -35,18 +35,15 @@ fun TeamCard(
     onJoinTeam: ((Team) -> Unit)? = null,
     onOpenChat: ((Team) -> Unit)? = null,
     onOpenBudget: ((Team) -> Unit)? = null,
-    isJoinLoading: Boolean = false
+    isJoinLoading: Boolean = false,
+    isRequested: Boolean = false,
+    isOwnTeam: Boolean = false
 ) {
-    var requested by remember { mutableStateOf(false) }
     val isDark = AppSettingsState.isDarkMode
 
-    val destinationSafe = (team.destination ?: "").lowercase()
-    val imageRes = when {
-        destinationSafe.contains("pondicherry") -> R.drawable.img_pondicherry
-        destinationSafe.contains("yelagiri") -> R.drawable.img_yelagiri
-        destinationSafe.contains("ooty") -> R.drawable.img_ooty
-        destinationSafe.contains("goa") -> R.drawable.img_goa
-        else -> R.drawable.img_hero_banner
+    val destinationQuery = team.destination ?: team.route ?: team.name ?: ""
+    val imageRes = remember(destinationQuery) {
+        DestinationImageHelper.getDestinationImageRes(destinationQuery)
     }
 
     Card(
@@ -157,15 +154,18 @@ fun TeamCard(
 
                     Button(
                         onClick = {
-                            requested = true
                             onJoinTeam?.invoke(team)
                         },
-                        enabled = !isJoinLoading && team.members < team.target,
+                        enabled = !isJoinLoading && !isOwnTeam && !isRequested && team.members < team.target,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (requested) AccentGreen else (if (isDark) Cyan else OceanBlue),
-                            contentColor = if (requested) Color.White else (if (isDark) DeepNavy else Color.White)
+                            containerColor = when {
+                                isRequested -> AccentGreen
+                                isOwnTeam -> Color(0xFF475569)
+                                else -> if (isDark) Cyan else OceanBlue
+                            },
+                            contentColor = if (isRequested || isOwnTeam) Color.White else (if (isDark) DeepNavy else Color.White)
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -177,13 +177,22 @@ fun TeamCard(
                             )
                         } else {
                             Icon(
-                                imageVector = if (requested) Icons.Default.Check else Icons.Default.GroupAdd,
+                                imageVector = when {
+                                    isRequested -> Icons.Default.Check
+                                    isOwnTeam -> Icons.Default.Verified
+                                    else -> Icons.Default.GroupAdd
+                                },
                                 contentDescription = null,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                if (team.members >= team.target) "Full" else (if (requested) "Requested" else "Join Team"),
+                                when {
+                                    isOwnTeam -> "Your Team"
+                                    team.members >= team.target -> "Full"
+                                    isRequested -> "Requested"
+                                    else -> "Join Team"
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )

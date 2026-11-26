@@ -11,9 +11,10 @@ data class Team(
     val target: Int,
     val level: String,
     val description: String,
-    val startingPoint: String = "Bengaluru",
-    val distance: String = "280 km",
-    val duration: String = "5 hours",
+    val startingPoint: String = "",
+    val distance: String = "",
+    val duration: String = "",
     val meetingPoint: String = "",
-    val leaderIsVerified: Boolean = false
+    val leaderIsVerified: Boolean = false,
+    val leaderId: Int = 0
 )

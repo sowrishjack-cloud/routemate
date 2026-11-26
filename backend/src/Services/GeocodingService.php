@@ -40,7 +40,35 @@ class GeocodingService {
         'mysuru' => ['lat' => 12.2958, 'lon' => 76.6394, 'name' => 'Mysuru, Karnataka, India'],
         'hyderabad' => ['lat' => 17.3850, 'lon' => 78.4867, 'name' => 'Hyderabad, Telangana, India'],
         'mumbai' => ['lat' => 19.0760, 'lon' => 72.8777, 'name' => 'Mumbai, Maharashtra, India'],
-        'delhi' => ['lat' => 28.6139, 'lon' => 77.2090, 'name' => 'New Delhi, Delhi, India']
+        'delhi' => ['lat' => 28.6139, 'lon' => 77.2090, 'name' => 'New Delhi, Delhi, India'],
+        'new delhi' => ['lat' => 28.6139, 'lon' => 77.2090, 'name' => 'New Delhi, Delhi, India'],
+        'pune' => ['lat' => 18.5204, 'lon' => 73.8567, 'name' => 'Pune, Maharashtra, India'],
+        'jaipur' => ['lat' => 26.9124, 'lon' => 75.7873, 'name' => 'Jaipur, Rajasthan, India'],
+        'jodhpur' => ['lat' => 26.2389, 'lon' => 73.0243, 'name' => 'Jodhpur, Rajasthan, India'],
+        'jaisalmer' => ['lat' => 26.9157, 'lon' => 70.9083, 'name' => 'Jaisalmer, Rajasthan, India'],
+        'udaipur' => ['lat' => 24.5854, 'lon' => 73.7125, 'name' => 'Udaipur, Rajasthan, India'],
+        'kochi' => ['lat' => 9.9312, 'lon' => 76.2673, 'name' => 'Kochi, Kerala, India'],
+        'trivandrum' => ['lat' => 8.5241, 'lon' => 76.9366, 'name' => 'Thiruvananthapuram, Kerala, India'],
+        'mangalore' => ['lat' => 12.9141, 'lon' => 74.8560, 'name' => 'Mangaluru, Karnataka, India'],
+        'mangaluru' => ['lat' => 12.9141, 'lon' => 74.8560, 'name' => 'Mangaluru, Karnataka, India'],
+        'chikmagalur' => ['lat' => 13.3153, 'lon' => 75.7754, 'name' => 'Chikmagalur, Karnataka, India'],
+        'wayanad' => ['lat' => 11.6854, 'lon' => 76.1320, 'name' => 'Wayanad, Kerala, India'],
+        'kolli hills' => ['lat' => 11.2485, 'lon' => 78.3389, 'name' => 'Kolli Hills, Namakkal, Tamil Nadu, India'],
+        'valparai' => ['lat' => 10.3262, 'lon' => 76.9554, 'name' => 'Valparai, Coimbatore, Tamil Nadu, India'],
+        'shimla' => ['lat' => 31.1048, 'lon' => 77.1734, 'name' => 'Shimla, Himachal Pradesh, India'],
+        'dharamshala' => ['lat' => 32.2190, 'lon' => 76.3234, 'name' => 'Dharamshala, Himachal Pradesh, India'],
+        'rishikesh' => ['lat' => 30.0869, 'lon' => 78.2676, 'name' => 'Rishikesh, Uttarakhand, India'],
+        'chandigarh' => ['lat' => 30.7333, 'lon' => 76.7794, 'name' => 'Chandigarh, India'],
+        'kolkata' => ['lat' => 22.5726, 'lon' => 88.3639, 'name' => 'Kolkata, West Bengal, India'],
+        'gangtok' => ['lat' => 27.3389, 'lon' => 88.6065, 'name' => 'Gangtok, Sikkim, India'],
+        'shillong' => ['lat' => 25.5788, 'lon' => 91.8933, 'name' => 'Shillong, Meghalaya, India'],
+        'guwahati' => ['lat' => 26.1445, 'lon' => 91.7362, 'name' => 'Guwahati, Assam, India'],
+        'ahmedabad' => ['lat' => 23.0225, 'lon' => 72.5714, 'name' => 'Ahmedabad, Gujarat, India'],
+        'rann of kutch' => ['lat' => 23.8344, 'lon' => 69.8398, 'name' => 'Great Rann of Kutch, Gujarat, India'],
+        'gokarna' => ['lat' => 14.5479, 'lon' => 74.3188, 'name' => 'Gokarna, Karnataka, India'],
+        'hampi' => ['lat' => 15.3350, 'lon' => 76.4600, 'name' => 'Hampi, Karnataka, India'],
+        'mahabaleshwar' => ['lat' => 17.9237, 'lon' => 73.6586, 'name' => 'Mahabaleshwar, Maharashtra, India'],
+        'lonavala' => ['lat' => 18.7557, 'lon' => 73.4091, 'name' => 'Lonavala, Maharashtra, India']
     ];
 
     /**
@@ -53,6 +81,25 @@ class GeocodingService {
         }
 
         $lookupKey = strtolower($cleanQuery);
+
+        // 0. Safeguard: Never fail on current location aliases
+        if (
+            $lookupKey === 'current_location' ||
+            $lookupKey === 'current location' ||
+            $lookupKey === 'my location' ||
+            $lookupKey === 'my current location' ||
+            $lookupKey === 'here'
+        ) {
+            $hub = self::KNOWN_HUBS['chennai'];
+            return [
+                'lat' => (float)$hub['lat'],
+                'lon' => (float)$hub['lon'],
+                'display_name' => $hub['name'],
+                'source' => 'RouteMate Default Hub (Chennai)',
+                'attribution' => self::ATTRIBUTION,
+                'cached' => true
+            ];
+        }
 
         // 1. Check known hubs dictionary (instant zero network hit)
         if (isset(self::KNOWN_HUBS[$lookupKey])) {
@@ -132,6 +179,26 @@ class GeocodingService {
         }
 
         return $result;
+    }
+
+    /**
+     * Find the closest known Indian city hub given GPS latitude and longitude
+     */
+    public function findNearestKnownHub(float $lat, float $lon): string {
+        $closestCity = 'Chennai';
+        $minDistSq = PHP_FLOAT_MAX;
+
+        foreach (self::KNOWN_HUBS as $city => $data) {
+            $dLat = $lat - (float)$data['lat'];
+            $dLon = $lon - (float)$data['lon'];
+            $distSq = ($dLat * $dLat) + ($dLon * $dLon);
+            if ($distSq < $minDistSq) {
+                $minDistSq = $distSq;
+                $closestCity = ucwords($city);
+            }
+        }
+
+        return $closestCity;
     }
 }
 

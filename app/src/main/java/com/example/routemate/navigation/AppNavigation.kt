@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -75,6 +76,7 @@ fun AppNavigation() {
     // Full-Screen Motorcycle Live GPS Navigation Overlay
     var isShowingFullNavigation by remember { mutableStateOf(false) }
     var navTripId by remember { mutableStateOf(1) }
+    var navEntryMode by remember { mutableStateOf(com.example.routemate.models.NavigationEntryMode.MEETING_POINT) }
     var navStartCity by remember { mutableStateOf("Chennai") }
     var navDestCity by remember { mutableStateOf("Ooty") }
     var navMeetingCity by remember { mutableStateOf("") }
@@ -247,7 +249,7 @@ fun AppNavigation() {
 
         Scaffold(
             containerColor = if (AppSettingsState.isDarkMode) DarkBackground else IceBlue,
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = if (hasActiveOverlay) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
             bottomBar = {
                 if (!hasActiveOverlay) {
                     AppBottomNavigation(
@@ -261,11 +263,12 @@ fun AppNavigation() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(if (hasActiveOverlay) PaddingValues(0.dp) else innerPadding)
             ) {
                 if (isShowingFullNavigation) {
                     FullNavigationScreen(
                         tripId = navTripId,
+                        entryMode = navEntryMode,
                         startingPointName = navStartCity,
                         destinationName = navDestCity,
                         meetingPointName = navMeetingCity,
@@ -362,6 +365,14 @@ fun AppNavigation() {
                             navDestCoords = null
                             navPrecomputedRoute = null
                             isShowingFullNavigation = true
+                        },
+                        onOpenEmergencySos = {
+                            isShowingAiAssistant = false
+                            isShowingEmergencySos = true
+                        },
+                        onOpenDiscoverDestinations = {
+                            isShowingAiAssistant = false
+                            isShowingDestinationDiscovery = true
                         }
                     )
                 } else if (selectedRideRequestId != null) {
@@ -405,7 +416,34 @@ fun AppNavigation() {
                             isShowingConnections = false
                             isShowingSentRequests = true
                         },
-                        onOpenEmergencySos = { isShowingEmergencySos = true }
+                        onOpenEmergencySos = { isShowingEmergencySos = true },
+                        onOpenGroupChat = { teamId, teamName ->
+                            isShowingConnections = false
+                            selectedChatTeam = Team(
+                                id = "$teamId",
+                                name = teamName,
+                                destination = "Destination",
+                                dates = "Active Ride",
+                                route = "Shared Route",
+                                budget = 2500,
+                                members = 2,
+                                target = 6,
+                                level = "All levels",
+                                description = "Group Ride Chat"
+                            )
+                        },
+                        onStartFullNavigation = { tripId, start, dest, meeting, mode ->
+                            isShowingConnections = false
+                            navTripId = tripId
+                            navEntryMode = mode
+                            navStartCity = start
+                            navDestCity = dest
+                            navMeetingCity = meeting
+                            navStartCoords = null
+                            navDestCoords = null
+                            navPrecomputedRoute = null
+                            isShowingFullNavigation = true
+                        }
                     )
                 } else if (isShowingEmergencySos) {
                     EmergencySosScreen(
@@ -497,10 +535,23 @@ fun AppNavigation() {
                                 isTabActive = pagerState.currentPage == 0,
                                 onOpenEmergencySos = { isShowingEmergencySos = true },
                                 onOpenIncomingRequests = { isShowingIncomingRequests = true },
-                                onOpenAiAssistant = { isShowingAiAssistant = true },
-                                onOpenAiPlanner = { isShowingAiPlanner = true },
-                                onOpenAiSavedPlans = { isShowingAiSavedPlans = true },
+                                onOpenAiAssistant = {
+                                    isShowingAiPlanner = false
+                                    isShowingDestinationDiscovery = false
+                                    isShowingAiAssistant = true
+                                },
+                                onOpenAiPlanner = {
+                                    isShowingAiAssistant = false
+                                    isShowingDestinationDiscovery = false
+                                    isShowingAiPlanner = true
+                                },
+                                onOpenAiSavedPlans = {
+                                    isShowingAiAssistant = false
+                                    isShowingAiPlanner = false
+                                    isShowingAiSavedPlans = true
+                                },
                                 onOpenDiscoverDestinations = { prefill ->
+                                    isShowingAiAssistant = false
                                     if (prefill != null) {
                                         prefilledDestinationForPlanner = prefill
                                         isShowingAiPlanner = true

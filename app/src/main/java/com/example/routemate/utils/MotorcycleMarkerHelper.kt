@@ -101,6 +101,67 @@ object MotorcycleMarkerHelper {
         return icon
     }
 
+    fun getMeetingPointStatusIcon(
+        context: Context,
+        label: String,
+        isConfirmed: Boolean
+    ): Icon {
+        val cleanLabel = if (label.length > 22) label.take(21) + "…" else label
+        val cacheKey = "mp_status_${cleanLabel}_$isConfirmed"
+        iconCache[cacheKey]?.let { return it }
+
+        val width = 260
+        val height = 104
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val centerX = width / 2f
+
+        val accentColor = if (isConfirmed) Color.parseColor("#10B981") else Color.parseColor("#F59E0B")
+        val statusText = if (isConfirmed) "CONFIRMED" else "PENDING"
+
+        val cardRect = RectF(6f, 6f, width - 6f, 78f)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F20F172A") }
+        canvas.drawRoundRect(cardRect, 14f, 14f, bgPaint)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(cardRect, 14f, 14f, borderPaint)
+
+        val pointerPath = Path().apply {
+            moveTo(centerX - 9f, 78f)
+            lineTo(centerX + 9f, 78f)
+            lineTo(centerX, 98f)
+            close()
+        }
+        canvas.drawPath(pointerPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor })
+
+        val badgeRect = RectF(14f, 12f, width - 14f, 34f)
+        canvas.drawRoundRect(badgeRect, 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor })
+
+        val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("📍 MEETING POINT • $statusText", badgeRect.centerX(), badgeRect.centerY() + 4f, badgePaint)
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 13f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(cleanLabel, centerX, 60f, labelPaint)
+
+        val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
+        iconCache[cacheKey] = icon
+        return icon
+    }
+
     fun getJoiningPointMarkerIcon(
         context: Context,
         placeName: String,
@@ -235,7 +296,9 @@ object MotorcycleMarkerHelper {
         val centerX = width / 2f
         val centerY = 115f
 
-        val (primaryColor, accentColor) = when (type) {
+        val (primaryColor, accentColor) = if (!isOnline) {
+            Color.parseColor("#64748B") to Color.parseColor("#94A3B8")
+        } else when (type) {
             RiderMarkerType.CURRENT_USER -> Color.parseColor("#00E5FF") to Color.parseColor("#0091EA")
             RiderMarkerType.PARTNER_ORANGE -> Color.parseColor("#FF6D00") to Color.parseColor("#FFAB00")
             RiderMarkerType.PARTNER_GREEN -> Color.parseColor("#00E676") to Color.parseColor("#00B0FF")
@@ -465,5 +528,108 @@ object MotorcycleMarkerHelper {
         canvas.drawText("RouteMate Waypoint", 14f, 40f, detailPaint)
 
         return bitmap
+    }
+
+    /**
+     * Compact, non-overlapping Meeting Point pin (tap marker for full details).
+     */
+    fun getCompactMeetingPointPin(context: Context, isConfirmed: Boolean): Icon {
+        val cacheKey = "compact_mp_pin_$isConfirmed"
+        iconCache[cacheKey]?.let { return it }
+
+        val size = 84
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = size / 2f
+        val fill = if (isConfirmed) Color.parseColor("#10B981") else Color.parseColor("#F59E0B")
+
+        canvas.drawCircle(cx, 32f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        canvas.drawCircle(cx, 32f, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill })
+
+        val pointer = Path().apply {
+            moveTo(cx - 10f, 46f)
+            lineTo(cx + 10f, 46f)
+            lineTo(cx, 72f)
+            close()
+        }
+        canvas.drawPath(pointer, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill })
+
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 18f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("M", cx, 38f, textPaint)
+
+        val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
+        iconCache[cacheKey] = icon
+        return icon
+    }
+
+    /**
+     * Compact directional rider dot/arrow with short name pill (greyed when offline).
+     */
+    fun getCompactRiderMarker(
+        context: Context,
+        shortName: String,
+        bearing: Float,
+        isOnline: Boolean,
+        type: RiderMarkerType
+    ): Icon {
+        val cleanName = if (shortName.length > 8) shortName.take(7) + "…" else shortName
+        val roundedBearing = ((bearing / 10f).toInt() * 10).toFloat()
+        val cacheKey = "compact_rider_${cleanName}_${roundedBearing}_${isOnline}_$type"
+        iconCache[cacheKey]?.let { return it }
+
+        val width = 110
+        val height = 96
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = width / 2f
+        val cy = 34f
+
+        val dotColor = if (!isOnline) {
+            Color.parseColor("#64748B")
+        } else when (type) {
+            RiderMarkerType.CURRENT_USER -> Color.parseColor("#00E5FF")
+            RiderMarkerType.PARTNER_ORANGE -> Color.parseColor("#FF9100")
+            RiderMarkerType.PARTNER_GREEN -> Color.parseColor("#10B981")
+            RiderMarkerType.PARTNER_PURPLE -> Color.parseColor("#A855F7")
+        }
+
+        canvas.drawCircle(cx, cy, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        canvas.drawCircle(cx, cy, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor })
+
+        canvas.save()
+        canvas.rotate(roundedBearing, cx, cy)
+        val arrow = Path().apply {
+            moveTo(cx, cy - 10f)
+            lineTo(cx + 7f, cy + 7f)
+            lineTo(cx, cy + 3f)
+            lineTo(cx - 7f, cy + 7f)
+            close()
+        }
+        canvas.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A") })
+        canvas.restore()
+
+        val pillRect = RectF(10f, 60f, width - 10f, 84f)
+        canvas.drawRoundRect(
+            pillRect,
+            10f,
+            10f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E60F172A") }
+        )
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isOnline) Color.WHITE else Color.parseColor("#CBD5E1")
+            textSize = 14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(if (isOnline) cleanName else "$cleanName (Off)", cx, 77f, namePaint)
+
+        val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
+        iconCache[cacheKey] = icon
+        return icon
     }
 }

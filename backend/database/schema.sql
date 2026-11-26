@@ -329,3 +329,113 @@ CREATE TABLE IF NOT EXISTS trip_rider_locations (
     FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- ============================================================
+-- 17. AI CONVERSATIONS TABLE
+-- ============================================================
+CREATE TABLE IF NOT EXISTS ai_conversations (
+    id INT(11) AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    title VARCHAR(255) NOT NULL DEFAULT 'Trip Planning Conversation',
+    context_json LONGTEXT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX (user_id),
+    CONSTRAINT fk_ai_conv_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 18. AI MESSAGES TABLE
+-- ============================================================
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id INT(11) AUTO_INCREMENT PRIMARY KEY,
+    conversation_id INT(11) NOT NULL,
+    sender_type ENUM('user', 'assistant') NOT NULL,
+    message TEXT NOT NULL,
+    intent VARCHAR(50) DEFAULT 'GENERAL',
+    payload_json LONGTEXT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX (conversation_id),
+    CONSTRAINT fk_ai_msg_conv FOREIGN KEY (conversation_id) REFERENCES ai_conversations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 19. SAVED AI TRIP PLANS TABLE
+-- ============================================================
+CREATE TABLE IF NOT EXISTS ai_trip_plans (
+    id INT(11) AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    start_location VARCHAR(255) NOT NULL,
+    destination VARCHAR(255) NOT NULL,
+    start_lat DECIMAL(10, 7) NULL,
+    start_lon DECIMAL(10, 7) NULL,
+    dest_lat DECIMAL(10, 7) NULL,
+    dest_lon DECIMAL(10, 7) NULL,
+    travel_date VARCHAR(50) NULL,
+    return_date VARCHAR(50) NULL,
+    travel_days INT DEFAULT 1,
+    bike_model VARCHAR(150) NULL,
+    bike_mileage DECIMAL(6, 2) DEFAULT 35.00,
+    fuel_price DECIMAL(6, 2) DEFAULT 102.00,
+    budget DECIMAL(10, 2) DEFAULT 5000.00,
+    number_of_riders INT DEFAULT 1,
+    route_data LONGTEXT NULL,
+    weather_data LONGTEXT NULL,
+    budget_breakdown LONGTEXT NULL,
+    nearby_places LONGTEXT NULL,
+    recommendations LONGTEXT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX (user_id),
+    CONSTRAINT fk_ai_plan_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 20. GEOCODING CACHE TABLE
+-- ============================================================
+CREATE TABLE IF NOT EXISTS geocoding_cache (
+    id INT(11) AUTO_INCREMENT PRIMARY KEY,
+    query_key VARCHAR(255) NOT NULL UNIQUE,
+    lat DECIMAL(10, 7) NOT NULL,
+    lon DECIMAL(10, 7) NOT NULL,
+    display_name VARCHAR(500) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 21. ROUTE CACHE TABLE
+-- ============================================================
+CREATE TABLE IF NOT EXISTS route_cache (
+    id INT(11) AUTO_INCREMENT PRIMARY KEY,
+    route_key VARCHAR(255) NOT NULL UNIQUE,
+    response_json LONGTEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 22. WEATHER CACHE TABLE
+-- ============================================================
+CREATE TABLE IF NOT EXISTS weather_cache (
+    id INT(11) AUTO_INCREMENT PRIMARY KEY,
+    weather_key VARCHAR(255) NOT NULL UNIQUE,
+    response_json LONGTEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 23. AI FEEDBACK TABLE
+-- ============================================================
+CREATE TABLE IF NOT EXISTS ai_feedback (
+    id INT(11) AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    message_id INT(11) NULL,
+    conversation_id INT(11) NULL,
+    rating ENUM('up', 'down') NOT NULL,
+    comment TEXT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX (user_id),
+    INDEX (message_id),
+    INDEX (conversation_id),
+    CONSTRAINT fk_ai_fb_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

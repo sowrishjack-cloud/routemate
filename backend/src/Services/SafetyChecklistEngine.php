@@ -7,7 +7,7 @@ class SafetyChecklistEngine {
     /**
      * Generate customized motorcycle safety and prep checklist
      */
-    public function generateChecklist(int $days, string $destination, ?array $weather = null): array {
+    public function generateChecklist(int $days, string $destination, ?array $weather = null, ?string $bikeModel = null): array {
         // 1. Mandatory Gear
         $gear = [
             ['item' => 'Full-face helmet (ECE 22.06 / DOT / ISI certified)', 'required' => true],
@@ -18,7 +18,7 @@ class SafetyChecklistEngine {
             ['item' => 'Earplugs (reduces highway wind noise fatigue by 40%)', 'required' => false]
         ];
 
-        // 2. Bike Pre-Ride Inspection (T-CLOCS standard)
+        // 2. Bike Pre-Ride Inspection (T-CLOCS standard & personalized by bike)
         $bike = [
             ['item' => 'Tires: Check cold PSI and inspect tread for punctures or cuts', 'required' => true],
             ['item' => 'Controls: Check clutch and throttle free play, brake lever firmness', 'required' => true],
@@ -27,6 +27,16 @@ class SafetyChecklistEngine {
             ['item' => 'Chassis & Chain: Chain slack (25-30 mm), clean and lube with O-ring chain spray', 'required' => true],
             ['item' => 'Stands: Ensure side stand return spring is strong and cut-off switch works', 'required' => true]
         ];
+
+        if ($bikeModel !== null && $bikeModel !== '') {
+            $bm = strtolower($bikeModel);
+            if (str_contains($bm, 'xpulse') || (str_contains($bm, 'himalayan') && !str_contains($bm, '450')) || str_contains($bm, 'spoke')) {
+                $bike[] = ['item' => 'Spoke Wheels: Carry 21" front & 17"/18" rear spare inner tubes + tire spoons', 'required' => true];
+            }
+            if (str_contains($bm, '450') || str_contains($bm, 'duke') || str_contains($bm, 'dominar') || str_contains($bm, 'bmw')) {
+                $bike[] = ['item' => 'Liquid Cooling: Check radiator fins for debris and coolant reservoir level', 'required' => true];
+            }
+        }
 
         // 3. Essential Documents
         $documents = [

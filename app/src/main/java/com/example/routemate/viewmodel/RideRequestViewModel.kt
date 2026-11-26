@@ -159,6 +159,7 @@ class RideRequestViewModel(
         proposedBudget: Int,
         message: String,
         tripId: Int? = null,
+        teamId: Int? = null,
         onSuccess: () -> Unit = {}
     ) {
         _uiState.update { it.copy(isActionLoading = true, errorMessage = null, successMessage = null) }
@@ -170,7 +171,8 @@ class RideRequestViewModel(
                 travelDate = travelDate,
                 proposedBudget = proposedBudget,
                 message = message,
-                tripId = tripId
+                tripId = tripId,
+                teamId = teamId
             )
             result.fold(
                 onSuccess = {
@@ -293,6 +295,40 @@ class RideRequestViewModel(
                     }
                     loadConnections()
                     onSuccess()
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            isActionLoading = false,
+                            errorMessage = error.message
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun updateMeetingPoint(
+        connectionId: Int,
+        teamId: Int?,
+        meetingPoint: String,
+        lat: Double? = null,
+        lng: Double? = null,
+        onSuccess: (MeetingPointResponseDto) -> Unit = {}
+    ) {
+        _uiState.update { it.copy(isActionLoading = true, errorMessage = null, successMessage = null) }
+        viewModelScope.launch {
+            val result = repository.updateMeetingPoint(connectionId, teamId, meetingPoint, lat, lng)
+            result.fold(
+                onSuccess = { res ->
+                    _uiState.update {
+                        it.copy(
+                            isActionLoading = false,
+                            successMessage = "Meeting point set: ${res.meetingPoint}"
+                        )
+                    }
+                    loadConnections()
+                    onSuccess(res)
                 },
                 onFailure = { error ->
                     _uiState.update {

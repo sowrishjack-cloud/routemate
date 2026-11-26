@@ -2,6 +2,7 @@ package com.example.routemate.screens
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,7 +23,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.routemate.R
 import com.example.routemate.components.ServerConfigDialog
 import com.example.routemate.data.remote.SessionManager
 import com.example.routemate.data.repository.AuthRepository
@@ -49,8 +53,8 @@ fun LoginScreen(
     val sessionManager = remember { SessionManager.getInstance(context) }
     val authRepository = remember { AuthRepository(sessionManager) }
 
-    var email by remember { mutableStateOf("arjun@routemate.dev") }
-    var password by remember { mutableStateOf("password123") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -117,25 +121,12 @@ fun LoginScreen(
             Spacer(Modifier.height(10.dp))
 
             // Brand Hero Logo
-            Box(
-                modifier = Modifier
-                    .size(80.dp)
-                    .shadow(12.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF10468E), Color(0xFF1B7BD5), Color(0xFF42D9F5))
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.TwoWheeler,
-                    contentDescription = "RouteMate",
-                    tint = Color.White,
-                    modifier = Modifier.size(44.dp)
-                )
-            }
+            Image(
+                painter = painterResource(id = R.drawable.app_logo),
+                contentDescription = "RouteMate Logo",
+                modifier = Modifier.size(110.dp),
+                contentScale = ContentScale.Fit
+            )
 
             Text(
                 "RouteMate",
@@ -187,23 +178,39 @@ fun LoginScreen(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    errorMessage ?: "",
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        errorMessage ?: "",
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (errorMessage?.contains("Invalid email", ignoreCase = true) == true ||
+                                    errorMessage?.contains("Unauthorized", ignoreCase = true) == true) {
+                                    Spacer(Modifier.height(6.dp))
+                                    TextButton(
+                                        onClick = onCreateAccountClick,
+                                        contentPadding = PaddingValues(0.dp)
+                                    ) {
+                                        Text(
+                                            "Don't have an account? Tap here to Register →",
+                                            color = OceanBlue,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

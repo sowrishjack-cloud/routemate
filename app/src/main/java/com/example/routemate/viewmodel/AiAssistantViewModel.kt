@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.routemate.data.remote.*
 import com.example.routemate.data.repository.AiRepository
+import com.example.routemate.services.LiveLocationHolder
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,10 @@ data class ChatMessageItem(
     val rawPayload: JsonElement? = null,
     val planPayload: GeneratedTripPlanDto? = null,
     val budgetPayload: BudgetBreakdownDto? = null,
+    val safetyChecklistPayload: SafetyChecklistDto? = null,
+    val checkedItems: Set<String> = emptySet(),
+    val userFeedback: String? = null,
+    val isSpeaking: Boolean = false,
     val routeStops: List<RouteStopItemDto>? = null,
     val suggestedActions: List<AiActionDto>? = null,
     val itineraryDays: List<ItineraryDayDto>? = null,
@@ -120,11 +125,23 @@ class AiAssistantViewModel(
         }
 
         viewModelScope.launch {
-            val result = repository.askAi(queryText, _uiState.value.conversationId)
+            val gps = LiveLocationHolder.locationFlow.value
+            val currentLat = if (gps.latitude != 0.0) gps.latitude else null
+            val currentLng = if (gps.longitude != 0.0) gps.longitude else null
+            val currentCity = SessionManager.getInstanceOrNull()?.getCity()
+
+            val result = repository.askAi(
+                query = queryText,
+                conversationId = _uiState.value.conversationId,
+                currentLat = currentLat,
+                currentLng = currentLng,
+                currentCity = currentCity
+            )
             result.fold(
                 onSuccess = { response ->
                     var planPayload: GeneratedTripPlanDto? = null
                     var budgetPayload: BudgetBreakdownDto? = null
+                    var safetyChecklistPayload: SafetyChecklistDto? = null
 
                     // Parse payload according to intent
                     response.payload?.let { elem ->
@@ -133,6 +150,12 @@ class AiAssistantViewModel(
                                 planPayload = gson.fromJson(elem, GeneratedTripPlanDto::class.java)
                             } else if (response.safeIntent == "CALCULATE_BUDGET") {
                                 budgetPayload = gson.fromJson(elem, BudgetBreakdownDto::class.java)
+                            } else if (response.safeIntent == "SAFETY_CHECKLIST") {
+                                if (elem.isJsonObject && elem.asJsonObject.has("safety_checklist")) {
+                                    safetyChecklistPayload = gson.fromJson(elem.asJsonObject.get("safety_checklist"), SafetyChecklistDto::class.java)
+                                } else {
+                                    safetyChecklistPayload = gson.fromJson(elem, SafetyChecklistDto::class.java)
+                                }
                             }
                         } catch (e: Exception) {
                             // Non-fatal payload parse error
@@ -146,6 +169,7 @@ class AiAssistantViewModel(
                         rawPayload = response.payload,
                         planPayload = planPayload,
                         budgetPayload = budgetPayload,
+                        safetyChecklistPayload = safetyChecklistPayload,
                         routeStops = response.routeStops,
                         suggestedActions = response.suggestedActions,
                         itineraryDays = response.itineraryDays
@@ -204,6 +228,37 @@ class AiAssistantViewModel(
                 } else msg
             }
             state.copy(messages = updatedMessages)
+        }
+    }
+
+    fun toggleChecklistItem(messageId: String, itemText: String) {
+        _uiState.update { state ->
+            val updatedMessages = state.messages.map { msg ->
+                if (msg.id == messageId) {
+                    val newChecked = if (msg.checkedItems.contains(itemText)) {
+                        msg.checkedItems - itemText
+                    } else {
+                        msg.checkedItems + itemText
+                    }
+                    msg.copy(checkedItems = newChecked)
+                } else msg
+            }
+            state.copy(messages = updatedMessages)
+        }
+    }
+
+    fun submitFeedback(messageId: String, rating: String) {
+        _uiState.update { state ->
+            val updated = state.messages.map { msg ->
+                if (msg.id == messageId) msg.copy(userFeedback = rating) else msg
+            }
+            state.copy(messages = updated)
+        }
+        viewModelScope.launch {
+            repository.submitFeedback(
+                rating = rating,
+                conversationId = _uiState.value.conversationId
+            )
         }
     }
 

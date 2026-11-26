@@ -43,33 +43,33 @@ class ProfileController {
             Response::error('Profile not found', 404);
         }
 
-        // Ensure non-null safe values for all profile attributes
-        $profile['full_name'] = !empty($profile['full_name']) ? (string)$profile['full_name'] : 'Arjun Kumar';
-        $profile['email'] = !empty($profile['email']) ? (string)$profile['email'] : 'arjun@routemate.dev';
-        $profile['phone_number'] = !empty($profile['phone_number']) ? (string)$profile['phone_number'] : '+91 98765 43210';
-        $profile['age'] = isset($profile['age']) ? (int)$profile['age'] : 28;
-        $profile['city_state'] = !empty($profile['city_state']) ? (string)$profile['city_state'] : 'Chennai, Tamil Nadu';
-        $profile['bio'] = !empty($profile['bio']) ? (string)$profile['bio'] : 'Passionate motorcycle tourer who loves coastal routes, hill climb bends, and weekend group rides.';
+        // Ensure non-null safe values for all profile attributes without hardcoding fake profiles
+        $profile['full_name'] = !empty($profile['full_name']) ? (string)$profile['full_name'] : '';
+        $profile['email'] = !empty($profile['email']) ? (string)$profile['email'] : '';
+        $profile['phone_number'] = !empty($profile['phone_number']) ? (string)$profile['phone_number'] : '';
+        $profile['age'] = isset($profile['age']) ? (int)$profile['age'] : 25;
+        $profile['city_state'] = !empty($profile['city_state']) ? (string)$profile['city_state'] : '';
+        $profile['bio'] = !empty($profile['bio']) ? (string)$profile['bio'] : '';
         $profile['theme_preference'] = !empty($profile['theme_preference']) ? (string)$profile['theme_preference'] : 'system';
-        $profile['riding_experience'] = !empty($profile['riding_experience']) ? (string)$profile['riding_experience'] : 'Experienced';
-        $profile['years_experience'] = isset($profile['years_experience']) ? (int)$profile['years_experience'] : 5;
-        $profile['motorcycle_brand_model'] = !empty($profile['motorcycle_brand_model']) ? (string)$profile['motorcycle_brand_model'] : 'Royal Enfield Himalayan 450';
-        $profile['motorcycle_cc'] = isset($profile['motorcycle_cc']) ? (int)$profile['motorcycle_cc'] : 452;
+        $profile['riding_experience'] = !empty($profile['riding_experience']) ? (string)$profile['riding_experience'] : 'Intermediate';
+        $profile['years_experience'] = isset($profile['years_experience']) ? (int)$profile['years_experience'] : 1;
+        $profile['motorcycle_brand_model'] = !empty($profile['motorcycle_brand_model']) ? (string)$profile['motorcycle_brand_model'] : '';
+        $profile['motorcycle_cc'] = isset($profile['motorcycle_cc']) ? (int)$profile['motorcycle_cc'] : 350;
         $profile['typical_distance'] = !empty($profile['typical_distance']) ? (string)$profile['typical_distance'] : 'Medium (100-300 km)';
         $profile['preferred_group_size'] = !empty($profile['preferred_group_size']) ? (string)$profile['preferred_group_size'] : 'Small (2-5 riders)';
         $profile['is_open_to_teams'] = isset($profile['is_open_to_teams']) ? (int)$profile['is_open_to_teams'] : 1;
-        $profile['is_willing_to_mentor'] = isset($profile['is_willing_to_mentor']) ? (int)$profile['is_willing_to_mentor'] : 1;
+        $profile['is_willing_to_mentor'] = isset($profile['is_willing_to_mentor']) ? (int)$profile['is_willing_to_mentor'] : 0;
         $profile['min_budget'] = isset($profile['min_budget']) ? (int)$profile['min_budget'] : 1500;
         $profile['max_budget'] = isset($profile['max_budget']) ? (int)$profile['max_budget'] : 5000;
         $profile['preferred_duration'] = !empty($profile['preferred_duration']) ? (string)$profile['preferred_duration'] : 'Weekend (2-3 days)';
         $profile['preferred_departure_time'] = !empty($profile['preferred_departure_time']) ? (string)$profile['preferred_departure_time'] : 'Early Morning (5:00 AM)';
         $profile['travel_pace'] = !empty($profile['travel_pace']) ? (string)$profile['travel_pace'] : 'Moderate';
         $profile['accommodation_preference'] = !empty($profile['accommodation_preference']) ? (string)$profile['accommodation_preference'] : 'Standard';
-        $profile['starting_city'] = !empty($profile['starting_city']) ? (string)$profile['starting_city'] : 'Chennai';
+        $profile['starting_city'] = !empty($profile['starting_city']) ? (string)$profile['starting_city'] : '';
         $profile['helmet_gear_confirmed'] = isset($profile['helmet_gear_confirmed']) ? (int)$profile['helmet_gear_confirmed'] : 1;
-        $profile['emergency_contact_name'] = !empty($profile['emergency_contact_name']) ? (string)$profile['emergency_contact_name'] : 'Ramesh Kumar';
-        $profile['emergency_contact_phone'] = !empty($profile['emergency_contact_phone']) ? (string)$profile['emergency_contact_phone'] : '+91 98765 00001';
-        $profile['preferred_language'] = !empty($profile['preferred_language']) ? (string)$profile['preferred_language'] : 'English / Tamil';
+        $profile['emergency_contact_name'] = !empty($profile['emergency_contact_name']) ? (string)$profile['emergency_contact_name'] : '';
+        $profile['emergency_contact_phone'] = !empty($profile['emergency_contact_phone']) ? (string)$profile['emergency_contact_phone'] : '';
+        $profile['preferred_language'] = !empty($profile['preferred_language']) ? (string)$profile['preferred_language'] : 'English';
         $profile['share_live_location'] = isset($profile['share_live_location']) ? (int)$profile['share_live_location'] : 1;
         $profile['agree_safety_guidelines'] = isset($profile['agree_safety_guidelines']) ? (int)$profile['agree_safety_guidelines'] : 1;
 

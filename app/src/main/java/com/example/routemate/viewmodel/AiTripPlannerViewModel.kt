@@ -11,15 +11,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class AiTripPlannerUiState(
-    val startLocation: String = "Chennai",
-    val destination: String = "Ooty",
-    val travelDate: String = "2026-11-22",
+    val startLocation: String = "",
+    val destination: String = "",
+    val travelDate: String = "",
     val travelDays: Int = 3,
     val numberOfRiders: Int = 1,
-    val bikeModel: String = "Royal Enfield Himalayan 450",
-    val bikeMileage: String = "35.0",
-    val fuelPrice: String = "102.50",
-    val budget: String = "5000",
+    val bikeModel: String = "",
+    val bikeMileage: String = "",
+    val fuelPrice: String = "",
+    val budget: String = "",
     val ridingExperience: String = "Intermediate",
 
     val isPlanning: Boolean = false,
@@ -75,14 +75,23 @@ class AiTripPlannerViewModel(
             return
         }
 
-        val mileage = state.bikeMileage.toDoubleOrNull() ?: 35.0
-        if (mileage <= 0.0) {
-            _uiState.update { it.copy(errorMessage = "Please enter a valid motorcycle mileage (greater than 0 km/L).") }
+        val mileage = state.bikeMileage.toDoubleOrNull()
+        if (mileage == null || mileage <= 0.0) {
+            _uiState.update { it.copy(errorMessage = "Please enter valid fuel mileage in km/L (e.g. 35.0).") }
             return
         }
 
-        val fuelPrice = state.fuelPrice.toDoubleOrNull() ?: 102.50
-        val budgetVal = state.budget.toDoubleOrNull() ?: 5000.0
+        val fuelPrice = state.fuelPrice.toDoubleOrNull()
+        if (fuelPrice == null || fuelPrice <= 0.0) {
+            _uiState.update { it.copy(errorMessage = "Please enter current fuel price in ₹/L (e.g. 102.50).") }
+            return
+        }
+
+        val budgetVal = state.budget.toDoubleOrNull()
+        if (budgetVal == null || budgetVal <= 0.0) {
+            _uiState.update { it.copy(errorMessage = "Please enter target budget in ₹ (e.g. 5000).") }
+            return
+        }
 
         val request = TripPlanRequest(
             startLocation = start,

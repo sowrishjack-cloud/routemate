@@ -67,8 +67,28 @@ class TripController {
         }
 
         $budget = isset($input['budget']) ? (int)$input['budget'] : 3000;
-        $distance = trim((string)($input['distance'] ?? $input['distance_km'] ?? '150 km'));
-        $duration = trim((string)($input['duration'] ?? '1 day'));
+        $distance = trim((string)($input['distance'] ?? $input['distance_km'] ?? ''));
+        $duration = trim((string)($input['duration'] ?? ''));
+
+        // If distance/duration not provided, calculate using real OSRM road routing
+        if (empty($distance) || $distance === '150 km' || $distance === '160 km' || $distance === 'Not calculated yet') {
+            $routing = new \RouteMate\Services\RoutingService();
+            $geocoding = new \RouteMate\Services\GeocodingService();
+            $oGeo = $geocoding->geocode($startingPoint);
+            $dGeo = $geocoding->geocode($destination);
+            if ($oGeo && $dGeo) {
+                $r = $routing->calculateRoute((float)$oGeo['lat'], (float)$oGeo['lon'], (float)$dGeo['lat'], (float)$dGeo['lon']);
+                if (!empty($r['routes'][0]['distance_km'])) {
+                    $distance = round((float)$r['routes'][0]['distance_km']) . ' km';
+                    $duration = $r['routes'][0]['duration_formatted'] ?? '1 day';
+                }
+            }
+            if (empty($distance) || $distance === '150 km' || $distance === '160 km') {
+                $distance = 'Not calculated yet';
+                $duration = 'Not calculated yet';
+            }
+        }
+
         $meetingPoint = trim((string)($input['meeting_point'] ?? $startingPoint));
         $levelRequired = $input['level_required'] ?? $input['experience_required'] ?? 'Any';
         $validLevels = ['Any', 'Beginner', 'Intermediate', 'Experienced'];
@@ -110,6 +130,41 @@ class TripController {
             ]);
 
             $newTripId = (int)$db->lastInsertId();
+
+            // Mirror into teams table so it appears on Teams screen & Riders screen
+            try {
+                $teamMirror = $db->prepare('
+                    INSERT INTO teams (
+                        leader_id, name, destination, starting_point, route_itinerary, dates,
+                        distance, duration, budget, members, target, level_required,
+                        description, meeting_point, status
+                    ) VALUES (
+                        :leader_id, :name, :destination, :starting_point, :route, :dates,
+                        :distance, :duration, :budget, 1, :target, :level_required,
+                        :description, :meeting_point, "open"
+                    )
+                ');
+                $teamMirror->execute([
+                    'leader_id' => $userId,
+                    'name' => $title,
+                    'destination' => $destination,
+                    'starting_point' => $startingPoint,
+                    'route' => "{$startingPoint} - {$destination}",
+                    'dates' => $dates ?: 'Upcoming weekend',
+                    'distance' => $distance,
+                    'duration' => $duration,
+                    'budget' => $budget,
+                    'target' => $maxCapacity,
+                    'level_required' => $levelRequired,
+                    'description' => $description ?: "Ride to {$destination} organized by {$user['full_name']}.",
+                    'meeting_point' => $meetingPoint
+                ]);
+                $mirrorTeamId = (int)$db->lastInsertId();
+                $tmStmt = $db->prepare('INSERT INTO team_members (team_id, user_id, role, status) VALUES (:tid, :uid, "leader", "approved")');
+                $tmStmt->execute(['tid' => $mirrorTeamId, 'uid' => $userId]);
+            } catch (\Throwable $mErr) {
+                // Ignore mirror failure if table conflict
+            }
 
             $this->show($newTripId);
 
@@ -262,6 +317,36 @@ class TripController {
                 'user_id' => $userId
             ]);
 
+            // Also insert into rider_connection_requests so it displays on Incoming Ride Requests screen
+            $tripFull = $db->prepare('SELECT * FROM trips WHERE id = :id LIMIT 1');
+            $tripFull->execute(['id' => $id]);
+            $tData = $tripFull->fetch(PDO::FETCH_ASSOC) ?: $trip;
+
+            $insConn = $db->prepare('
+                INSERT INTO rider_connection_requests (
+                    sender_id, receiver_id, trip_id, start_location, destination,
+                    travel_date, proposed_budget, message, status, meeting_point,
+                    meeting_point_lat, meeting_point_lng, created_at
+                ) VALUES (
+                    :sender_id, :receiver_id, :trip_id, :start_location, :destination,
+                    :travel_date, :proposed_budget, :message, "pending", :meeting_point,
+                    :meeting_point_lat, :meeting_point_lng, NOW()
+                )
+            ');
+            $insConn->execute([
+                'sender_id' => $userId,
+                'receiver_id' => (int)$trip['creator_id'],
+                'trip_id' => $id,
+                'start_location' => !empty($tData['starting_point']) ? $tData['starting_point'] : 'Chennai',
+                'destination' => !empty($tData['destination']) ? $tData['destination'] : ($tData['title'] ?? 'Scenic Route'),
+                'travel_date' => !empty($tData['dates']) ? $tData['dates'] : 'Upcoming Weekend',
+                'proposed_budget' => (int)($tData['budget'] ?? 3000),
+                'message' => 'I would like to join your ride!',
+                'meeting_point' => $tData['meeting_point'] ?? null,
+                'meeting_point_lat' => $tData['meeting_point_lat'] ?? null,
+                'meeting_point_lng' => $tData['meeting_point_lng'] ?? null
+            ]);
+
             // Create notification for trip host
             $notifStmt = $db->prepare('
                 INSERT INTO notifications (user_id, title, message, type)
@@ -298,20 +383,100 @@ class TripController {
         ]);
     }
 
-    public function updateLiveLocation(int $tripId): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id, email, full_name, avatar_url FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+    private function resolveTripOrTeam(PDO $db, int $id): ?array {
+        $tripStmt = $db->prepare('SELECT id, creator_id, title, destination, starting_point, meeting_point, meeting_point_lat, meeting_point_lng, trip_phase, "trips" AS source_table FROM trips WHERE id = :id LIMIT 1');
+        $tripStmt->execute(['id' => $id]);
+        $trip = $tripStmt->fetch(PDO::FETCH_ASSOC);
+        if ($trip) return $trip;
+
+        $teamStmt = $db->prepare('SELECT id, leader_id AS creator_id, name AS title, destination, starting_point, meeting_point, meeting_point_lat, meeting_point_lng, trip_phase, "teams" AS source_table FROM teams WHERE id = :id LIMIT 1');
+        $teamStmt->execute(['id' => $id]);
+        $team = $teamStmt->fetch(PDO::FETCH_ASSOC);
+        return $team ?: null;
+    }
+
+    private function getConnectedUserIds(PDO $db, int $tripOrTeamId, int $callerId, bool $includeCaller = true): array {
+        $ids = $includeCaller ? [$callerId] : [];
+
+        // 1. Riders actively sharing or recently on this trip_id
+        $q1 = $db->prepare('SELECT DISTINCT user_id FROM trip_rider_locations WHERE trip_id = :id');
+        $q1->execute(['id' => $tripOrTeamId]);
+        foreach ($q1->fetchAll(PDO::FETCH_COLUMN) as $uid) $ids[] = (int)$uid;
+
+        // 2. Approved team members (if id corresponds to a team)
+        $q2 = $db->prepare('SELECT DISTINCT user_id FROM team_members WHERE team_id = :id AND status = "approved"');
+        $q2->execute(['id' => $tripOrTeamId]);
+        foreach ($q2->fetchAll(PDO::FETCH_COLUMN) as $uid) $ids[] = (int)$uid;
+
+        // 3. Accepted trip_requests
+        $q3 = $db->prepare('SELECT DISTINCT user_id FROM trip_requests WHERE trip_id = :id AND status = "accepted"');
+        $q3->execute(['id' => $tripOrTeamId]);
+        foreach ($q3->fetchAll(PDO::FETCH_COLUMN) as $uid) $ids[] = (int)$uid;
+
+        // 4. Accepted rider_connection_requests for this team_id or trip_id
+        $q4 = $db->prepare('SELECT sender_id, receiver_id FROM rider_connection_requests WHERE (team_id = :id OR trip_id = :id2) AND status = "accepted"');
+        $q4->execute(['id' => $tripOrTeamId, 'id2' => $tripOrTeamId]);
+        foreach ($q4->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $ids[] = (int)$row['sender_id'];
+            $ids[] = (int)$row['receiver_id'];
         }
-        $userId = (int)($user['id'] ?? 1);
+
+        // 5. Team leader or trip creator
+        $entity = $this->resolveTripOrTeam($db, $tripOrTeamId);
+        if ($entity && !empty($entity['creator_id'])) {
+            $ids[] = (int)$entity['creator_id'];
+        }
+
+        return array_values(array_unique(array_filter($ids, fn($v) => $v > 0)));
+    }
+
+    private function formatMeetingPointRow(?array $mpRow, ?array $entity = null, int $tripId = 0): ?array {
+        if ($mpRow) {
+            $accepted = json_decode((string)($mpRow['accepted_by_json'] ?? '[]'), true);
+            if (!is_array($accepted)) $accepted = [];
+            return [
+                'id' => (int)$mpRow['id'],
+                'trip_id' => (int)$mpRow['trip_id'],
+                'lat' => (float)$mpRow['lat'],
+                'lng' => (float)$mpRow['lng'],
+                'label' => $mpRow['label'],
+                'status' => $mpRow['status'],
+                'created_by' => (int)$mpRow['created_by'],
+                'suggested_by' => (int)($mpRow['suggested_by'] ?? $mpRow['created_by']),
+                'accepted_by' => array_values(array_map('intval', $accepted)),
+                'updated_at' => $mpRow['updated_at']
+            ];
+        }
+        if ($entity && !empty($entity['meeting_point']) && $entity['meeting_point_lat'] !== null && $entity['meeting_point_lng'] !== null) {
+            return [
+                'id' => 0,
+                'trip_id' => $tripId,
+                'lat' => (float)$entity['meeting_point_lat'],
+                'lng' => (float)$entity['meeting_point_lng'],
+                'label' => $entity['meeting_point'],
+                'status' => 'PENDING',
+                'created_by' => (int)$entity['creator_id'],
+                'suggested_by' => (int)$entity['creator_id'],
+                'accepted_by' => [(int)$entity['creator_id']],
+                'updated_at' => date('Y-m-d H:i:s')
+            ];
+        }
+        return null;
+    }
+
+    public function updateLocation(int $tripId): void {
+        $this->updateLiveLocation($tripId);
+    }
+
+    public function updateLiveLocation(int $tripId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $lat = (float)($input['latitude'] ?? 0.0);
-        $lng = (float)($input['longitude'] ?? 0.0);
+        $lat = (float)($input['latitude'] ?? $input['lat'] ?? 0.0);
+        $lng = (float)($input['longitude'] ?? $input['lng'] ?? 0.0);
         $speed = (float)($input['speed'] ?? 0.0);
-        $bearing = (float)($input['bearing'] ?? 0.0);
+        $bearing = (float)($input['bearing'] ?? $input['heading'] ?? 0.0);
         $accuracy = (float)($input['accuracy'] ?? 0.0);
         $isSharing = isset($input['is_sharing']) ? (int)$input['is_sharing'] : 1;
 
@@ -323,9 +488,9 @@ class TripController {
         try {
             $stmt = $db->prepare('
                 INSERT INTO trip_rider_locations
-                    (trip_id, user_id, latitude, longitude, speed, bearing, accuracy, is_sharing, updated_at)
+                    (trip_id, user_id, latitude, longitude, speed, bearing, accuracy, is_sharing, is_online, updated_at)
                 VALUES
-                    (:trip_id, :user_id, :lat, :lng, :speed, :bearing, :accuracy, :is_sharing, NOW())
+                    (:trip_id, :user_id, :lat, :lng, :speed, :bearing, :accuracy, :is_sharing, 1, NOW())
                 ON DUPLICATE KEY UPDATE
                     latitude = VALUES(latitude),
                     longitude = VALUES(longitude),
@@ -333,6 +498,7 @@ class TripController {
                     bearing = VALUES(bearing),
                     accuracy = VALUES(accuracy),
                     is_sharing = VALUES(is_sharing),
+                    is_online = 1,
                     updated_at = NOW()
             ');
             $stmt->execute([
@@ -346,7 +512,7 @@ class TripController {
                 'is_sharing' => $isSharing
             ]);
 
-            Response::success(['trip_id' => $tripId, 'updated' => true], 'Live location updated successfully');
+            Response::success(['trip_id' => $tripId, 'user_id' => $userId, 'updated' => true], 'Live location updated successfully');
         } catch (\Exception $e) {
             Response::error('Failed to update live location: ' . $e->getMessage(), 500);
         }
@@ -354,37 +520,71 @@ class TripController {
 
     public function getLiveLocations(int $tripId): void {
         $user = AuthMiddleware::authenticate(false);
+        $callerId = (int)$user['id'];
         $db = Database::getConnection();
 
-        // Get Trip details & meeting point
-        $tripStmt = $db->prepare('SELECT id, title, destination, starting_point, meeting_point FROM trips WHERE id = :id LIMIT 1');
-        $tripStmt->execute(['id' => $tripId]);
-        $trip = $tripStmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$trip) {
-            Response::error('Trip not found', 404);
+        $entity = $this->resolveTripOrTeam($db, $tripId);
+        if (!$entity) {
+            $entity = [
+                'id' => $tripId,
+                'creator_id' => $callerId,
+                'title' => 'RouteMate Ride',
+                'destination' => '',
+                'starting_point' => '',
+                'meeting_point' => '',
+                'meeting_point_lat' => null,
+                'meeting_point_lng' => null,
+                'trip_phase' => 'PLANNING',
+                'source_table' => 'trips'
+            ];
         }
 
-        // Get live rider locations updated within last 15 minutes
-        $stmt = $db->prepare('
-            SELECT l.*, u.full_name AS user_name, u.avatar_url AS user_avatar,
-                   (l.updated_at >= NOW() - INTERVAL 2 MINUTE) AS is_online,
+        $mpStmt = $db->prepare('SELECT id, trip_id, lat, lng, label, status, created_by, suggested_by, accepted_by_json, updated_at FROM trip_meeting_points WHERE trip_id = :trip_id LIMIT 1');
+        $mpStmt->execute(['trip_id' => $tripId]);
+        $mpRow = $mpStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        $meetingPointData = $this->formatMeetingPointRow($mpRow, $entity, $tripId);
+
+        $authorizedIds = $this->getConnectedUserIds($db, $tripId, $callerId, false);
+        if (!empty($authorizedIds) && !in_array($callerId, $authorizedIds, true)) {
+            Response::error('Unauthorized: You are not a member of this team or trip.', 403);
+        }
+        $connectedIds = array_values(array_unique(array_merge([$callerId], $authorizedIds)));
+        $placeholders = implode(',', array_fill(0, count($connectedIds), '?'));
+
+        // Fetch latest live location row for every rider on this trip OR connected to this group
+        $sql = "
+            SELECT l.user_id, l.latitude, l.longitude, l.speed, l.bearing, l.accuracy, l.is_sharing, l.updated_at,
+                   u.full_name AS user_name, u.avatar_url AS user_avatar,
+                   (l.updated_at >= NOW() - INTERVAL 30 SECOND) AS is_online,
                    TIMESTAMPDIFF(SECOND, l.updated_at, NOW()) AS updated_seconds_ago
             FROM trip_rider_locations l
             JOIN users u ON l.user_id = u.id
-            WHERE l.trip_id = :trip_id AND l.is_sharing = 1
+            INNER JOIN (
+                SELECT user_id, MAX(updated_at) AS max_upd
+                FROM trip_rider_locations
+                WHERE (trip_id = ? OR user_id IN ($placeholders))
+                  AND is_sharing = 1
+                GROUP BY user_id
+            ) latest ON l.user_id = latest.user_id AND l.updated_at = latest.max_upd
             ORDER BY l.updated_at DESC
-        ');
-        $stmt->execute(['trip_id' => $tripId]);
+        ";
+        $params = array_merge([$tripId], $connectedIds);
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
         $riders = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         Response::success([
             'trip_id' => $tripId,
-            'title' => $trip['title'],
-            'destination' => $trip['destination'],
-            'starting_point' => $trip['starting_point'],
-            'meeting_point' => $trip['meeting_point'],
+            'creator_id' => (int)$entity['creator_id'],
+            'connected_rider_count' => count($connectedIds),
+            'title' => $entity['title'],
+            'destination' => $entity['destination'],
+            'starting_point' => $entity['starting_point'],
+            'meeting_point' => $entity['meeting_point'],
+            'trip_phase' => $entity['trip_phase'] ?? 'PLANNING',
+            'meeting_point_data' => $meetingPointData,
             'riders' => array_map(function($r) {
+                $secsAgo = max(0, (int)$r['updated_seconds_ago']);
                 return [
                     'user_id' => (int)$r['user_id'],
                     'user_name' => $r['user_name'],
@@ -393,45 +593,282 @@ class TripController {
                     'longitude' => (float)$r['longitude'],
                     'speed' => (float)$r['speed'],
                     'bearing' => (float)$r['bearing'],
+                    'heading' => (float)$r['bearing'],
                     'accuracy' => (float)$r['accuracy'],
                     'is_sharing' => (bool)$r['is_sharing'],
-                    'is_online' => (bool)$r['is_online'],
+                    'is_online' => $secsAgo <= 30,
                     'updated_at' => $r['updated_at'],
-                    'updated_seconds_ago' => (int)$r['updated_seconds_ago']
+                    'updated_seconds_ago' => $secsAgo
                 ];
             }, $riders)
         ], 'Live rider locations retrieved');
     }
 
     public function stopSharing(int $tripId): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $db = Database::getConnection();
-        $stmt = $db->prepare('UPDATE trip_rider_locations SET is_sharing = 0 WHERE trip_id = :trip_id AND user_id = :user_id');
+        $stmt = $db->prepare('UPDATE trip_rider_locations SET is_sharing = 0, is_online = 0 WHERE trip_id = :trip_id AND user_id = :user_id');
         $stmt->execute(['trip_id' => $tripId, 'user_id' => $userId]);
 
         Response::success(['trip_id' => $tripId, 'sharing_stopped' => true], 'Stopped location sharing');
     }
 
+    public function getMeetingPoint(int $tripId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $db = Database::getConnection();
+
+        $entity = $this->resolveTripOrTeam($db, $tripId);
+        if (!$entity) {
+            Response::success([
+                'trip_id' => $tripId,
+                'creator_id' => (int)$user['id'],
+                'trip_phase' => 'PLANNING',
+                'meeting_point' => null
+            ], 'Meeting point retrieved');
+            return;
+        }
+
+        $mpStmt = $db->prepare('SELECT id, trip_id, lat, lng, label, status, created_by, suggested_by, accepted_by_json, updated_at FROM trip_meeting_points WHERE trip_id = :trip_id LIMIT 1');
+        $mpStmt->execute(['trip_id' => $tripId]);
+        $mpRow = $mpStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+
+        Response::success([
+            'trip_id' => $tripId,
+            'creator_id' => (int)$entity['creator_id'],
+            'trip_phase' => $entity['trip_phase'] ?? 'PLANNING',
+            'meeting_point' => $this->formatMeetingPointRow($mpRow, $entity, $tripId)
+        ], 'Meeting point retrieved');
+    }
+
     public function updateMeetingPoint(int $tripId): void {
         $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $meetingPoint = trim((string)($input['meeting_point'] ?? ''));
 
-        if (empty($meetingPoint)) {
-            Response::error('Meeting point required', 422);
+        $db = Database::getConnection();
+        $entity = $this->resolveTripOrTeam($db, $tripId);
+        $currentPhase = $entity ? (string)($entity['trip_phase'] ?? 'PLANNING') : 'PLANNING';
+
+        if (in_array($currentPhase, ['TO_DESTINATION', 'COMPLETED'], true)) {
+            Response::error('Meeting point cannot be modified after the main leg to destination has started.', 409);
+        }
+
+        $existingStmt = $db->prepare('SELECT id, lat, lng, label, status, created_by, suggested_by, accepted_by_json FROM trip_meeting_points WHERE trip_id = :trip_id LIMIT 1');
+        $existingStmt->execute(['trip_id' => $tripId]);
+        $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+
+        $rawLegacy = trim((string)($input['meeting_point'] ?? ''));
+        $label = trim((string)($input['label'] ?? ''));
+        $lat = isset($input['lat']) ? (float)$input['lat'] : (isset($input['latitude']) ? (float)$input['latitude'] : null);
+        $lng = isset($input['lng']) ? (float)$input['lng'] : (isset($input['longitude']) ? (float)$input['longitude'] : null);
+
+        if ($label === '' && $rawLegacy !== '') {
+            if (strpos($rawLegacy, '|') !== false) {
+                [$lblPart, $coordPart] = explode('|', $rawLegacy, 2);
+                $label = trim($lblPart);
+                $coords = explode(',', $coordPart);
+                if (count($coords) === 2 && $lat === null && $lng === null) {
+                    $lat = (float)trim($coords[0]);
+                    $lng = (float)trim($coords[1]);
+                }
+            } else {
+                $label = $rawLegacy;
+            }
+        }
+
+        if ($label === '' && $existing) $label = $existing['label'];
+        if ($label === '') $label = 'Dropped pin';
+        if ($lat === null && $existing) $lat = (float)$existing['lat'];
+        if ($lng === null && $existing) $lng = (float)$existing['lng'];
+
+        if ($lat === null || $lng === null || ($lat === 0.0 && $lng === 0.0)) {
+            Response::error('Valid latitude and longitude are required for the meeting point.', 422);
+        }
+
+        $requestedStatus = strtoupper(trim((string)($input['status'] ?? '')));
+        if (!in_array($requestedStatus, ['PENDING', 'CONFIRMED'], true)) {
+            $requestedStatus = $existing ? (string)$existing['status'] : 'PENDING';
+        }
+
+        $moved = $existing && (abs((float)$existing['lat'] - $lat) > 0.0001 || abs((float)$existing['lng'] - $lng) > 0.0001);
+        $acceptedBy = $existing ? (json_decode((string)($existing['accepted_by_json'] ?? '[]'), true) ?: []) : [];
+        if (!$existing || $moved) {
+            $acceptedBy = [$userId];
+            if ($requestedStatus !== 'CONFIRMED') {
+                $requestedStatus = 'PENDING';
+            }
+        } elseif (!in_array($userId, $acceptedBy, true)) {
+            $acceptedBy[] = $userId;
+        }
+
+        $createdBy = $existing ? (int)$existing['created_by'] : $userId;
+        $suggestedBy = (!$existing || $moved) ? $userId : (int)($existing['suggested_by'] ?? $createdBy);
+
+        $upsertStmt = $db->prepare('
+            INSERT INTO trip_meeting_points (trip_id, lat, lng, label, status, created_by, suggested_by, accepted_by_json)
+            VALUES (:trip_id, :lat, :lng, :label, :status, :created_by, :suggested_by, :accepted_by_json)
+            ON DUPLICATE KEY UPDATE
+                lat = VALUES(lat),
+                lng = VALUES(lng),
+                label = VALUES(label),
+                status = VALUES(status),
+                suggested_by = VALUES(suggested_by),
+                accepted_by_json = VALUES(accepted_by_json),
+                updated_at = CURRENT_TIMESTAMP
+        ');
+        $upsertStmt->execute([
+            'trip_id' => $tripId,
+            'lat' => $lat,
+            'lng' => $lng,
+            'label' => $label,
+            'status' => $requestedStatus,
+            'created_by' => $createdBy,
+            'suggested_by' => $suggestedBy,
+            'accepted_by_json' => json_encode(array_values(array_unique(array_map('intval', $acceptedBy))))
+        ]);
+
+        $newPhase = ($currentPhase === 'PLANNING') ? 'TO_MEETING_POINT' : $currentPhase;
+        if ($entity) {
+            $tbl = $entity['source_table'] === 'teams' ? 'teams' : 'trips';
+            $upd = $db->prepare("UPDATE {$tbl} SET meeting_point = :mp, meeting_point_lat = :lat, meeting_point_lng = :lng, trip_phase = :phase WHERE id = :id");
+            $upd->execute(['mp' => $label, 'lat' => $lat, 'lng' => $lng, 'phase' => $newPhase, 'id' => $tripId]);
+        }
+
+        $fetchStmt = $db->prepare('SELECT id, trip_id, lat, lng, label, status, created_by, suggested_by, accepted_by_json, updated_at FROM trip_meeting_points WHERE trip_id = :trip_id LIMIT 1');
+        $fetchStmt->execute(['trip_id' => $tripId]);
+        $saved = $fetchStmt->fetch(PDO::FETCH_ASSOC);
+
+        $out = $this->formatMeetingPointRow($saved, $entity, $tripId);
+        $out['trip_phase'] = $newPhase;
+        Response::success($out, 'Meeting point saved');
+    }
+
+    public function respondToMeetingPoint(int $tripId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $action = strtolower(trim((string)($input['action'] ?? 'accept')));
+
+        $db = Database::getConnection();
+        $mpStmt = $db->prepare('SELECT * FROM trip_meeting_points WHERE trip_id = :trip_id LIMIT 1');
+        $mpStmt->execute(['trip_id' => $tripId]);
+        $mp = $mpStmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$mp) {
+            Response::error('No meeting point set for this trip.', 404);
+        }
+
+        $acceptedBy = json_decode((string)($mp['accepted_by_json'] ?? '[]'), true);
+        if (!is_array($acceptedBy)) $acceptedBy = [];
+        $acceptedBy = array_values(array_unique(array_map('intval', $acceptedBy)));
+
+        $connectedIds = $this->getConnectedUserIds($db, $tripId, $userId);
+        $newStatus = $mp['status'];
+
+        if ($action === 'accept') {
+            if (!in_array($userId, $acceptedBy, true)) {
+                $acceptedBy[] = $userId;
+            }
+            $allAccepted = count(array_diff($connectedIds, $acceptedBy)) === 0;
+            if ($allAccepted) {
+                $newStatus = 'CONFIRMED';
+            }
+        } else {
+            $acceptedBy = array_values(array_filter($acceptedBy, fn($id) => $id !== $userId));
+            $newStatus = 'PENDING';
+        }
+
+        $upd = $db->prepare('UPDATE trip_meeting_points SET accepted_by_json = :acc, status = :st WHERE trip_id = :trip_id');
+        $upd->execute([
+            'acc' => json_encode($acceptedBy),
+            'st' => $newStatus,
+            'trip_id' => $tripId
+        ]);
+
+        $mp['accepted_by_json'] = json_encode($acceptedBy);
+        $mp['status'] = $newStatus;
+        $out = $this->formatMeetingPointRow($mp, null, $tripId);
+        Response::success($out, $newStatus === 'CONFIRMED' ? 'Meeting point confirmed by all riders' : 'Vote recorded');
+    }
+
+    public function deleteMeetingPoint(int $tripId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $db = Database::getConnection();
+
+        $entity = $this->resolveTripOrTeam($db, $tripId);
+        $currentPhase = $entity ? (string)($entity['trip_phase'] ?? 'PLANNING') : 'PLANNING';
+        if (in_array($currentPhase, ['TO_DESTINATION', 'COMPLETED'], true)) {
+            Response::error('Cannot clear meeting point after the trip to destination has started.', 409);
+        }
+
+        $delStmt = $db->prepare('DELETE FROM trip_meeting_points WHERE trip_id = :trip_id');
+        $delStmt->execute(['trip_id' => $tripId]);
+
+        if ($entity) {
+            $tbl = $entity['source_table'] === 'teams' ? 'teams' : 'trips';
+            $updTrip = $db->prepare("UPDATE {$tbl} SET meeting_point = '', meeting_point_lat = NULL, meeting_point_lng = NULL, trip_phase = 'PLANNING' WHERE id = :id");
+            $updTrip->execute(['id' => $tripId]);
+        }
+
+        Response::success([
+            'trip_id' => $tripId,
+            'cleared' => true,
+            'trip_phase' => 'PLANNING'
+        ], 'Meeting point cleared');
+    }
+
+    public function updateTripPhase(int $tripId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $requestedPhase = strtoupper(trim((string)($input['phase'] ?? $input['trip_phase'] ?? '')));
+        $force = (bool)($input['force'] ?? false);
+
+        $validPhases = ['PLANNING', 'TO_MEETING_POINT', 'TO_DESTINATION', 'COMPLETED'];
+        if (!in_array($requestedPhase, $validPhases, true)) {
+            Response::error('Invalid trip phase. Allowed: PLANNING, TO_MEETING_POINT, TO_DESTINATION, COMPLETED', 422);
         }
 
         $db = Database::getConnection();
-        $stmt = $db->prepare('UPDATE trips SET meeting_point = :meeting_point WHERE id = :id');
-        $stmt->execute(['meeting_point' => $meetingPoint, 'id' => $tripId]);
+        $entity = $this->resolveTripOrTeam($db, $tripId);
+        $currentPhase = $entity ? (string)($entity['trip_phase'] ?? 'PLANNING') : 'PLANNING';
 
-        Response::success(['trip_id' => $tripId, 'meeting_point' => $meetingPoint], 'Meeting point updated');
+        if ($currentPhase === $requestedPhase) {
+            Response::success([
+                'trip_id' => $tripId,
+                'trip_phase' => $currentPhase,
+                'already_in_phase' => true
+            ], 'Trip is already in phase ' . $currentPhase);
+            return;
+        }
+
+        // Guard: do not auto-start TO_DESTINATION while meeting point is PENDING unless forced
+        if ($requestedPhase === 'TO_DESTINATION' && !$force) {
+            $mpStmt = $db->prepare('SELECT status FROM trip_meeting_points WHERE trip_id = :trip_id LIMIT 1');
+            $mpStmt->execute(['trip_id' => $tripId]);
+            $mpStatus = $mpStmt->fetchColumn();
+            if ($mpStatus === 'PENDING') {
+                Response::error('Meeting point is still Pending. Confirm it or tap Start Trip to Destination.', 409);
+            }
+        }
+
+        $order = ['PLANNING' => 0, 'TO_MEETING_POINT' => 1, 'TO_DESTINATION' => 2, 'COMPLETED' => 3];
+        if ($order[$requestedPhase] < $order[$currentPhase] && $currentPhase !== 'PLANNING' && !$force) {
+            Response::error("Invalid phase transition from {$currentPhase} to {$requestedPhase}", 409);
+        }
+
+        if ($entity) {
+            $tbl = $entity['source_table'] === 'teams' ? 'teams' : 'trips';
+            $updStmt = $db->prepare("UPDATE {$tbl} SET trip_phase = :phase WHERE id = :id");
+            $updStmt->execute(['phase' => $requestedPhase, 'id' => $tripId]);
+        }
+
+        Response::success([
+            'trip_id' => $tripId,
+            'previous_phase' => $currentPhase,
+            'trip_phase' => $requestedPhase,
+            'already_in_phase' => false
+        ], 'Trip phase updated to ' . $requestedPhase);
     }
 }

@@ -6,7 +6,10 @@ import com.google.gson.annotations.SerializedName
 
 data class AiAskRequest(
     @SerializedName("query") val query: String,
-    @SerializedName("conversation_id") val conversationId: Int? = null
+    @SerializedName("conversation_id") val conversationId: Int? = null,
+    @SerializedName("current_lat") val currentLat: Double? = null,
+    @SerializedName("current_lng") val currentLng: Double? = null,
+    @SerializedName("current_city") val currentCity: String? = null
 )
 
 data class AiAskResponseData(

@@ -21,11 +21,28 @@ class RideRequestController {
 
         $receiverId = (int)($input['receiver_id'] ?? 0);
         $tripId = !empty($input['trip_id']) ? (int)$input['trip_id'] : null;
-        $startLocation = trim((string)($input['start_location'] ?? 'Chennai'));
+        $teamId = !empty($input['team_id']) ? (int)$input['team_id'] : null;
+        $startLocation = trim((string)($input['start_location'] ?? ''));
         $destination = trim((string)($input['destination'] ?? ''));
         $travelDate = trim((string)($input['travel_date'] ?? ''));
         $proposedBudget = (int)($input['proposed_budget'] ?? 0);
         $message = trim((string)($input['message'] ?? ''));
+
+        $db = Database::getConnection();
+
+        // If team_id is supplied, look up the real team to inherit accurate trip details
+        $team = null;
+        if ($teamId > 0) {
+            $tCheck = $db->prepare('SELECT * FROM teams WHERE id = :tid LIMIT 1');
+            $tCheck->execute(['tid' => $teamId]);
+            $team = $tCheck->fetch(PDO::FETCH_ASSOC);
+            if ($team) {
+                if (empty($destination)) $destination = $team['destination'];
+                if (empty($startLocation)) $startLocation = $team['start_location'] ?? $team['starting_point'] ?? 'Chennai';
+                if (empty($travelDate)) $travelDate = $team['dates'] ?? $team['start_date'] ?? 'Upcoming Weekend';
+                if ($proposedBudget <= 0) $proposedBudget = (int)($team['budget'] ?? 2500);
+            }
+        }
 
         if ($receiverId <= 0) {
             Response::error('Receiver rider ID is required', 422);
@@ -35,15 +52,22 @@ class RideRequestController {
             Response::error('You cannot send a ride request to yourself', 422);
         }
 
-        if (empty($destination)) {
-            Response::error('Ride destination is required', 422);
+        // If destination or travel date still missing, inherit from receiver's open trip/profile
+        if (empty($destination) || empty($travelDate)) {
+            $rTrip = $db->prepare('SELECT destination, dates, starting_point, budget FROM trips WHERE creator_id = :uid AND status = "open" LIMIT 1');
+            $rTrip->execute(['uid' => $receiverId]);
+            $tripData = $rTrip->fetch(PDO::FETCH_ASSOC);
+            if ($tripData) {
+                if (empty($destination)) $destination = $tripData['destination'];
+                if (empty($travelDate)) $travelDate = $tripData['dates'];
+                if (empty($startLocation)) $startLocation = $tripData['starting_point'];
+                if ($proposedBudget <= 0) $proposedBudget = (int)$tripData['budget'];
+            }
         }
 
-        if (empty($travelDate)) {
-            Response::error('Travel date is required', 422);
-        }
-
-        $db = Database::getConnection();
+        if (empty($startLocation)) $startLocation = 'Chennai';
+        if (empty($destination)) $destination = 'Scenic Hill Route';
+        if (empty($travelDate)) $travelDate = 'Upcoming Weekend';
 
         // 1. Verify receiver exists
         $userCheck = $db->prepare('SELECT id, full_name, avatar_url FROM users WHERE id = :uid LIMIT 1');
@@ -91,22 +115,26 @@ class RideRequestController {
             // 4. Insert request
             $stmt = $db->prepare('
                 INSERT INTO rider_connection_requests (
-                    sender_id, receiver_id, trip_id, start_location, destination,
-                    travel_date, proposed_budget, message, status
+                    sender_id, receiver_id, trip_id, team_id, start_location, destination,
+                    travel_date, proposed_budget, message, status, meeting_point, meeting_point_lat, meeting_point_lng
                 ) VALUES (
-                    :sender_id, :receiver_id, :trip_id, :start_location, :destination,
-                    :travel_date, :proposed_budget, :message, "pending"
+                    :sender_id, :receiver_id, :trip_id, :team_id, :start_location, :destination,
+                    :travel_date, :proposed_budget, :message, "pending", :meeting_point, :meeting_point_lat, :meeting_point_lng
                 )
             ');
             $stmt->execute([
                 'sender_id' => $senderId,
                 'receiver_id' => $receiverId,
                 'trip_id' => $tripId,
-                'start_location' => $startLocation !== '' ? $startLocation : 'Chennai',
+                'team_id' => $teamId,
+                'start_location' => $startLocation,
                 'destination' => $destination,
                 'travel_date' => $travelDate,
                 'proposed_budget' => $proposedBudget,
-                'message' => $message !== '' ? $message : null
+                'message' => $message !== '' ? $message : null,
+                'meeting_point' => $team['meeting_point'] ?? null,
+                'meeting_point_lat' => $team['meeting_point_lat'] ?? null,
+                'meeting_point_lng' => $team['meeting_point_lng'] ?? null
             ]);
             $requestId = (int)$db->lastInsertId();
 
@@ -124,19 +152,15 @@ class RideRequestController {
 
             $db->commit();
 
+            error_log("RouteMate: Ride request #{$requestId} sent from User #{$senderId} to User #{$receiverId}");
+
             Response::success([
                 'id' => $requestId,
                 'sender_id' => $senderId,
                 'receiver_id' => $receiverId,
-                'receiver_name' => $receiver['full_name'],
-                'start_location' => $startLocation,
                 'destination' => $destination,
-                'travel_date' => $travelDate,
-                'proposed_budget' => $proposedBudget,
-                'message' => $message,
-                'status' => 'pending',
-                'created_at' => date('c')
-            ], 'Ride request sent successfully! You will be notified when they respond.', 201);
+                'status' => 'pending'
+            ], "Ride request sent to {$receiver['full_name']}!");
 
         } catch (\Throwable $e) {
             $db->rollBack();
@@ -146,7 +170,6 @@ class RideRequestController {
 
     /**
      * GET /api/rider-requests/received
-     * Get all incoming requests received by the authenticated rider.
      */
     public function getReceived(): void {
         $user = AuthMiddleware::authenticate(false);
@@ -157,12 +180,11 @@ class RideRequestController {
         $status = trim((string)($_GET['status'] ?? ''));
 
         $sql = '
-            SELECT r.id, r.sender_id, r.receiver_id, r.trip_id, r.start_location, r.destination,
+            SELECT r.id, r.sender_id, r.receiver_id, r.trip_id, r.team_id, r.start_location, r.destination,
                    r.travel_date, r.proposed_budget, r.message, r.status, r.created_at, r.updated_at, r.responded_at,
                    u.full_name AS sender_name, u.avatar_url AS sender_avatar, u.is_verified AS sender_is_verified,
                    u.city_state AS sender_city, u.bio AS sender_bio,
-                   p.motorcycle_brand_model, p.motorcycle_cc, p.riding_experience, p.riding_styles,
-                   p.helmet_gear_confirmed,
+                   p.motorcycle_brand_model, p.motorcycle_cc, p.riding_experience, p.riding_styles, p.helmet_gear_confirmed,
                    COALESCE(rev.avg_rating, 5.0) AS sender_rating,
                    COALESCE(rev.review_count, 0) AS sender_review_count
             FROM rider_connection_requests r
@@ -184,7 +206,6 @@ class RideRequestController {
             $params['status'] = strtolower($status);
         }
 
-        // Sort pending first, then by newest
         $sql .= ' ORDER BY CASE WHEN r.status = "pending" THEN 0 ELSE 1 END, r.created_at DESC';
 
         $stmt = $db->prepare($sql);
@@ -197,6 +218,7 @@ class RideRequestController {
                 'sender_id' => (int)$r['sender_id'],
                 'receiver_id' => (int)$r['receiver_id'],
                 'trip_id' => !empty($r['trip_id']) ? (int)$r['trip_id'] : null,
+                'team_id' => !empty($r['team_id']) ? (int)$r['team_id'] : null,
                 'start_location' => $r['start_location'] ?? 'Chennai',
                 'destination' => $r['destination'],
                 'travel_date' => $r['travel_date'],
@@ -229,7 +251,6 @@ class RideRequestController {
 
     /**
      * GET /api/rider-requests/sent
-     * Get all ride requests sent by the authenticated rider.
      */
     public function getSent(): void {
         $user = AuthMiddleware::authenticate(false);
@@ -238,7 +259,7 @@ class RideRequestController {
         $db = Database::getConnection();
 
         $sql = '
-            SELECT r.id, r.sender_id, r.receiver_id, r.trip_id, r.start_location, r.destination,
+            SELECT r.id, r.sender_id, r.receiver_id, r.trip_id, r.team_id, r.start_location, r.destination,
                    r.travel_date, r.proposed_budget, r.message, r.status, r.created_at, r.updated_at, r.responded_at,
                    u.full_name AS receiver_name, u.avatar_url AS receiver_avatar, u.is_verified AS receiver_is_verified,
                    u.city_state AS receiver_city,
@@ -268,6 +289,7 @@ class RideRequestController {
                 'sender_id' => (int)$r['sender_id'],
                 'receiver_id' => (int)$r['receiver_id'],
                 'trip_id' => !empty($r['trip_id']) ? (int)$r['trip_id'] : null,
+                'team_id' => !empty($r['team_id']) ? (int)$r['team_id'] : null,
                 'start_location' => $r['start_location'] ?? 'Chennai',
                 'destination' => $r['destination'],
                 'travel_date' => $r['travel_date'],
@@ -297,7 +319,6 @@ class RideRequestController {
 
     /**
      * GET /api/rider-requests/pending-count
-     * Get count of pending incoming ride requests for badging.
      */
     public function getPendingCount(): void {
         $user = AuthMiddleware::authenticate(false);
@@ -319,114 +340,8 @@ class RideRequestController {
     }
 
     /**
-     * GET /api/rider-requests/{id}
-     * Get complete details of a single ride request.
-     */
-    public function getDetails(int $requestId): void {
-        $user = AuthMiddleware::authenticate(false);
-        $userId = (int)$user['id'];
-
-        $db = Database::getConnection();
-
-        $stmt = $db->prepare('
-            SELECT r.*,
-                   su.full_name AS sender_name, su.avatar_url AS sender_avatar, su.is_verified AS sender_is_verified,
-                   su.city_state AS sender_city, su.bio AS sender_bio, su.phone_number AS sender_phone,
-                   sp.motorcycle_brand_model AS sender_bike, sp.motorcycle_cc AS sender_cc,
-                   sp.riding_experience AS sender_exp, sp.years_experience AS sender_years,
-                   sp.riding_styles AS sender_styles, sp.helmet_gear_confirmed AS sender_gear,
-                   sp.travel_pace AS sender_pace,
-                   ru.full_name AS receiver_name, ru.avatar_url AS receiver_avatar, ru.is_verified AS receiver_is_verified,
-                   ru.city_state AS receiver_city, ru.bio AS receiver_bio, ru.phone_number AS receiver_phone,
-                   rp.motorcycle_brand_model AS receiver_bike, rp.motorcycle_cc AS receiver_cc,
-                   rp.riding_experience AS receiver_exp, rp.years_experience AS receiver_years,
-                   rp.riding_styles AS receiver_styles
-            FROM rider_connection_requests r
-            JOIN users su ON r.sender_id = su.id
-            LEFT JOIN rider_profiles sp ON r.sender_id = sp.user_id
-            JOIN users ru ON r.receiver_id = ru.id
-            LEFT JOIN rider_profiles rp ON r.receiver_id = rp.user_id
-            WHERE r.id = :id
-            LIMIT 1
-        ');
-        $stmt->execute(['id' => $requestId]);
-        $req = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$req) {
-            Response::error('Ride request not found', 404);
-        }
-
-        // Authorization check: User must be sender or receiver
-        if ($userId !== (int)$req['sender_id'] && $userId !== (int)$req['receiver_id']) {
-            Response::error('Unauthorized to view this ride request', 403);
-        }
-
-        // Ratings for sender and receiver
-        $ratingStmt = $db->prepare('
-            SELECT ROUND(AVG(rating), 1) AS avg_rating, COUNT(*) AS review_count
-            FROM rider_reviews
-            WHERE reviewed_user_id = :uid AND is_reported = 0
-        ');
-        $ratingStmt->execute(['uid' => (int)$req['sender_id']]);
-        $senderRating = $ratingStmt->fetch(PDO::FETCH_ASSOC);
-
-        $ratingStmt->execute(['uid' => (int)$req['receiver_id']]);
-        $receiverRating = $ratingStmt->fetch(PDO::FETCH_ASSOC);
-
-        $isIncoming = ($userId === (int)$req['receiver_id']);
-
-        $data = [
-            'id' => (int)$req['id'],
-            'sender_id' => (int)$req['sender_id'],
-            'receiver_id' => (int)$req['receiver_id'],
-            'trip_id' => !empty($req['trip_id']) ? (int)$req['trip_id'] : null,
-            'start_location' => $req['start_location'] ?? 'Chennai',
-            'destination' => $req['destination'],
-            'travel_date' => $req['travel_date'],
-            'proposed_budget' => (int)$req['proposed_budget'],
-            'message' => $req['message'] ?? '',
-            'status' => $req['status'],
-            'created_at' => $req['created_at'],
-            'responded_at' => $req['responded_at'],
-            'is_incoming' => $isIncoming,
-            'sender' => [
-                'id' => (int)$req['sender_id'],
-                'name' => $req['sender_name'],
-                'avatar_url' => $req['sender_avatar'] ?? 'ic_avatar_1',
-                'is_verified' => (bool)$req['sender_is_verified'],
-                'city' => $req['sender_city'] ?? '',
-                'bio' => $req['sender_bio'] ?? '',
-                'motorcycle_brand_model' => $req['sender_bike'] ?? 'Motorcycle',
-                'motorcycle_cc' => (int)($req['sender_cc'] ?? 350),
-                'riding_experience' => $req['sender_exp'] ?? 'Intermediate',
-                'years_experience' => (int)($req['sender_years'] ?? 2),
-                'riding_styles' => $req['sender_styles'] ?? '',
-                'travel_pace' => $req['sender_pace'] ?? 'Moderate',
-                'helmet_gear_confirmed' => (bool)($req['sender_gear'] ?? false),
-                'rating' => (float)($senderRating['avg_rating'] ?? 5.0),
-                'review_count' => (int)($senderRating['review_count'] ?? 0)
-            ],
-            'receiver' => [
-                'id' => (int)$req['receiver_id'],
-                'name' => $req['receiver_name'],
-                'avatar_url' => $req['receiver_avatar'] ?? 'ic_avatar_1',
-                'is_verified' => (bool)$req['receiver_is_verified'],
-                'city' => $req['receiver_city'] ?? '',
-                'bio' => $req['receiver_bio'] ?? '',
-                'motorcycle_brand_model' => $req['receiver_bike'] ?? 'Motorcycle',
-                'motorcycle_cc' => (int)($req['receiver_cc'] ?? 350),
-                'riding_experience' => $req['receiver_exp'] ?? 'Intermediate',
-                'rating' => (float)($receiverRating['avg_rating'] ?? 5.0),
-                'review_count' => (int)($receiverRating['review_count'] ?? 0)
-            ]
-        ];
-
-        Response::success($data, 'Ride request details retrieved');
-    }
-
-    /**
      * PUT /api/rider-requests/{id}/accept
-     * Receiver accepts the ride request, creating a mutual rider connection.
+     * Receiver accepts the ride request, creating mutual membership & partner connection.
      */
     public function accept(int $requestId): void {
         $user = AuthMiddleware::authenticate(false);
@@ -453,12 +368,21 @@ class RideRequestController {
             Response::error('Unauthorized: Only the invited rider can accept this request', 403);
         }
 
-        if ($req['status'] === 'accepted') {
-            Response::error('This ride request has already been accepted', 400);
-        }
-
-        if ($req['status'] === 'cancelled') {
-            Response::error('This ride request was cancelled by the sender', 400);
+        // Idempotent guard: if already accepted, return success safely
+        if (strtolower((string)$req['status']) === 'accepted') {
+            $existingTeamId = !empty($req['team_id']) ? (int)$req['team_id'] : (!empty($req['trip_id']) ? (int)$req['trip_id'] : 0);
+            Response::success([
+                'id' => $requestId,
+                'status' => 'accepted',
+                'sender_id' => (int)$req['sender_id'],
+                'sender_name' => $req['sender_name'],
+                'receiver_id' => $receiverId,
+                'receiver_name' => $req['receiver_name'],
+                'destination' => $req['destination'],
+                'team_id' => $existingTeamId,
+                'already_accepted' => true
+            ], "Ride request already accepted.");
+            return;
         }
 
         try {
@@ -471,30 +395,122 @@ class RideRequestController {
             ');
             $updateStmt->execute(['id' => $requestId]);
 
-            // Notify the sender that Person B accepted!
+            $senderId = (int)$req['sender_id'];
+            $teamId = !empty($req['team_id']) ? (int)$req['team_id'] : (!empty($req['trip_id']) ? (int)$req['trip_id'] : 0);
+
+            // If direct rider-to-rider request without a team, create a shared team so multiple riders can join
+            if ($teamId <= 0) {
+                $startLoc = !empty($req['start_location']) ? $req['start_location'] : 'Chennai';
+                $destLoc = !empty($req['destination']) ? $req['destination'] : 'Highway Route';
+                $createTeamStmt = $db->prepare('
+                    INSERT INTO teams (
+                        leader_id, name, destination, starting_point, route_itinerary, dates,
+                        distance, duration, budget, members, target, level_required,
+                        description, meeting_point, status
+                    ) VALUES (
+                        :leader_id, :name, :destination, :starting_point, :route, :dates,
+                        "TBD", "TBD", :budget, 2, 6, "All levels",
+                        :description, :meeting_point, "open"
+                    )
+                ');
+                $createTeamStmt->execute([
+                    'leader_id' => $receiverId,
+                    'name' => "{$startLoc} → {$destLoc} Crew",
+                    'destination' => $destLoc,
+                    'starting_point' => $startLoc,
+                    'route' => "{$startLoc} - {$destLoc}",
+                    'dates' => !empty($req['travel_date']) ? $req['travel_date'] : 'Upcoming Weekend',
+                    'budget' => (int)($req['proposed_budget'] ?? 2500),
+                    'description' => "Shared ride for {$startLoc} to {$destLoc}.",
+                    'meeting_point' => !empty($req['meeting_point']) ? $req['meeting_point'] : $startLoc
+                ]);
+                $teamId = (int)$db->lastInsertId();
+
+                $linkReqStmt = $db->prepare('UPDATE rider_connection_requests SET team_id = :tid WHERE id = :id');
+                $linkReqStmt->execute(['tid' => $teamId, 'id' => $requestId]);
+            }
+
+            // Check team capacity before adding new member
+            $teamCapStmt = $db->prepare('SELECT target, leader_id FROM teams WHERE id = :tid LIMIT 1');
+            $teamCapStmt->execute(['tid' => $teamId]);
+            $teamInfo = $teamCapStmt->fetch(PDO::FETCH_ASSOC);
+
+            $curCountStmt = $db->prepare('SELECT COUNT(DISTINCT user_id) FROM team_members WHERE team_id = :tid AND status = "approved"');
+            $curCountStmt->execute(['tid' => $teamId]);
+            $curApproved = (int)$curCountStmt->fetchColumn();
+
+            $alreadyMemberStmt = $db->prepare('SELECT id FROM team_members WHERE team_id = :tid AND user_id = :uid AND status = "approved" LIMIT 1');
+            $alreadyMemberStmt->execute(['tid' => $teamId, 'uid' => $senderId]);
+            $isAlreadyMember = (bool)$alreadyMemberStmt->fetchColumn();
+
+            if ($teamInfo && !$isAlreadyMember && $curApproved >= (int)$teamInfo['target']) {
+                $db->rollBack();
+                Response::error('Team has reached maximum rider capacity (' . $teamInfo['target'] . ').', 409);
+            }
+
+            // Ensure team owner/receiver is in team_members WITHOUT overwriting leader role
+            $leaderRole = ($teamInfo && (int)$teamInfo['leader_id'] === $receiverId) ? 'leader' : 'member';
+            $ownerInsert = $db->prepare('
+                INSERT IGNORE INTO team_members (team_id, user_id, role, status, created_at)
+                VALUES (:team_id, :user_id, :role, "approved", NOW())
+            ');
+            $ownerInsert->execute(['team_id' => $teamId, 'user_id' => $receiverId, 'role' => $leaderRole]);
+
+            // Add sender as approved member (prevent duplicates via unique key)
+            $memberInsert = $db->prepare('
+                INSERT INTO team_members (team_id, user_id, role, status, created_at)
+                VALUES (:team_id, :user_id, "member", "approved", NOW())
+                ON DUPLICATE KEY UPDATE status = "approved"
+            ');
+            $memberInsert->execute(['team_id' => $teamId, 'user_id' => $senderId]);
+
+            // Sync team_join_requests
+            $tjUpdate = $db->prepare('
+                UPDATE team_join_requests
+                SET status = "approved"
+                WHERE team_id = :team_id AND user_id IN (:u1, :u2)
+            ');
+            $tjUpdate->execute(['team_id' => $teamId, 'u1' => $senderId, 'u2' => $receiverId]);
+
+            // Update team members count and status (open/full)
+            $countStmt = $db->prepare('
+                SELECT COUNT(DISTINCT user_id) FROM team_members
+                WHERE team_id = :team_id AND status = "approved"
+            ');
+            $countStmt->execute(['team_id' => $teamId]);
+            $approvedCount = (int)$countStmt->fetchColumn();
+
+            $newTeamStatus = ($teamInfo && $approvedCount >= (int)$teamInfo['target']) ? 'full' : 'open';
+            $teamUpd = $db->prepare('UPDATE teams SET members = :members, status = :status WHERE id = :team_id');
+            $teamUpd->execute(['members' => $approvedCount, 'status' => $newTeamStatus, 'team_id' => $teamId]);
+
+            // Notify sender that Rider B accepted
             $notifMsg = "{$req['receiver_name']} accepted your ride request for {$req['destination']}! You are now connected riding partners.";
             $notifStmt = $db->prepare('
                 INSERT INTO notifications (user_id, title, message, type)
                 VALUES (:user_id, "Ride Request Accepted!", :msg, "trip_invite")
             ');
             $notifStmt->execute([
-                'user_id' => (int)$req['sender_id'],
+                'user_id' => $senderId,
                 'msg' => $notifMsg
             ]);
 
             $db->commit();
 
+            error_log("RouteMate: Accept request #{$requestId} complete. Users #{$senderId} & #{$receiverId} connected in Team #{$teamId}. Approved members = {$approvedCount}");
+
             Response::success([
                 'id' => $requestId,
                 'status' => 'accepted',
-                'sender_id' => (int)$req['sender_id'],
+                'sender_id' => $senderId,
                 'sender_name' => $req['sender_name'],
                 'receiver_id' => $receiverId,
                 'receiver_name' => $req['receiver_name'],
                 'destination' => $req['destination'],
-                'travel_date' => $req['travel_date'],
+                'team_id' => $teamId,
+                'approved_members' => $approvedCount,
                 'responded_at' => date('c')
-            ], "Ride request accepted! You and {$req['sender_name']} are now riding partners for {$req['destination']}.");
+            ], "Ride request accepted! You and {$req['sender_name']} are now riding partners.");
 
         } catch (\Throwable $e) {
             $db->rollBack();
@@ -504,7 +520,6 @@ class RideRequestController {
 
     /**
      * PUT /api/rider-requests/{id}/reject
-     * Receiver declines the ride request.
      */
     public function reject(int $requestId): void {
         $user = AuthMiddleware::authenticate(false);
@@ -531,10 +546,6 @@ class RideRequestController {
             Response::error('Unauthorized: Only the invited rider can decline this request', 403);
         }
 
-        if ($req['status'] === 'rejected') {
-            Response::error('This ride request has already been declined', 400);
-        }
-
         try {
             $db->beginTransaction();
 
@@ -545,25 +556,11 @@ class RideRequestController {
             ');
             $updateStmt->execute(['id' => $requestId]);
 
-            // Notify sender
-            $notifMsg = "{$req['receiver_name']} was unable to accept your ride request for {$req['destination']}.";
-            $notifStmt = $db->prepare('
-                INSERT INTO notifications (user_id, title, message, type)
-                VALUES (:user_id, "Ride Request Update", :msg, "trip_invite")
-            ');
-            $notifStmt->execute([
-                'user_id' => (int)$req['sender_id'],
-                'msg' => $notifMsg
-            ]);
-
             $db->commit();
 
             Response::success([
                 'id' => $requestId,
-                'status' => 'rejected',
-                'sender_id' => (int)$req['sender_id'],
-                'receiver_id' => $receiverId,
-                'responded_at' => date('c')
+                'status' => 'rejected'
             ], 'Ride request declined.');
 
         } catch (\Throwable $e) {
@@ -573,60 +570,7 @@ class RideRequestController {
     }
 
     /**
-     * PUT /api/rider-requests/{id}/cancel
-     * Sender cancels their own pending ride request.
-     */
-    public function cancel(int $requestId): void {
-        $user = AuthMiddleware::authenticate(false);
-        $senderId = (int)$user['id'];
-
-        $db = Database::getConnection();
-
-        $stmt = $db->prepare('
-            SELECT r.*, u.full_name AS sender_name, ru.full_name AS receiver_name
-            FROM rider_connection_requests r
-            JOIN users u ON r.sender_id = u.id
-            JOIN users ru ON r.receiver_id = ru.id
-            WHERE r.id = :id
-            LIMIT 1
-        ');
-        $stmt->execute(['id' => $requestId]);
-        $req = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$req) {
-            Response::error('Ride request not found', 404);
-        }
-
-        if ((int)$req['sender_id'] !== $senderId) {
-            Response::error('Unauthorized: Only the sender can cancel this ride request', 403);
-        }
-
-        if ($req['status'] !== 'pending') {
-            Response::error("Cannot cancel this request because its status is already '{$req['status']}'", 400);
-        }
-
-        try {
-            $updateStmt = $db->prepare('
-                UPDATE rider_connection_requests
-                SET status = "cancelled", responded_at = NOW()
-                WHERE id = :id
-            ');
-            $updateStmt->execute(['id' => $requestId]);
-
-            Response::success([
-                'id' => $requestId,
-                'status' => 'cancelled',
-                'responded_at' => date('c')
-            ], 'Ride request cancelled successfully.');
-
-        } catch (\Throwable $e) {
-            Response::error('Failed to cancel ride request: ' . $e->getMessage(), 500);
-        }
-    }
-
-    /**
      * GET /api/rider-requests/connections
-     * Get all accepted rider connections for the authenticated user.
      */
     public function getConnections(): void {
         $user = AuthMiddleware::authenticate(false);
@@ -634,16 +578,24 @@ class RideRequestController {
 
         $db = Database::getConnection();
 
+        // 1. Direct accepted requests
         $sql = '
-            SELECT r.id AS connection_id, r.sender_id, r.receiver_id, r.trip_id,
-                   r.start_location, r.destination, r.travel_date, r.proposed_budget,
+            SELECT r.id AS connection_id, r.sender_id, r.receiver_id, r.trip_id, r.team_id,
+                   r.start_location AS req_start_location, r.destination AS req_destination,
+                   r.travel_date AS req_travel_date, r.proposed_budget AS req_budget,
+                   r.meeting_point AS req_meeting_point, r.meeting_point_lat AS req_meeting_lat, r.meeting_point_lng AS req_meeting_lng,
                    r.created_at, r.responded_at,
                    CASE WHEN r.sender_id = :uid1 THEN r.receiver_id ELSE r.sender_id END AS partner_id,
                    u.full_name AS partner_name, u.avatar_url AS partner_avatar, u.is_verified AS partner_is_verified,
-                   u.city_state AS partner_city, u.phone_number AS partner_phone, u.bio AS partner_bio,
+                   u.city_state AS partner_city, u.phone_number AS partner_phone, u.email AS partner_email, u.bio AS partner_bio,
                    p.motorcycle_brand_model, p.motorcycle_cc, p.riding_experience, p.riding_styles,
                    COALESCE(rev.avg_rating, 5.0) AS partner_rating,
-                   COALESCE(rev.review_count, 0) AS partner_review_count
+                   COALESCE(rev.review_count, 0) AS partner_review_count,
+                   t.id AS team_rec_id, t.name AS team_name, t.destination AS team_destination,
+                   t.starting_point AS team_starting_point, t.dates AS team_dates, t.budget AS team_budget,
+                   t.distance AS team_distance, t.duration AS team_duration, t.meeting_point AS team_meeting_point,
+                   t.meeting_point_lat AS team_meeting_lat, t.meeting_point_lng AS team_meeting_lng,
+                   t.members AS team_members_count, t.leader_id AS team_leader_id
             FROM rider_connection_requests r
             JOIN users u ON (CASE WHEN r.sender_id = :uid2 THEN r.receiver_id ELSE r.sender_id END) = u.id
             LEFT JOIN rider_profiles p ON u.id = p.user_id
@@ -653,6 +605,7 @@ class RideRequestController {
                 WHERE is_reported = 0
                 GROUP BY reviewed_user_id
             ) rev ON u.id = rev.reviewed_user_id
+            LEFT JOIN teams t ON r.team_id = t.id
             WHERE (r.sender_id = :uid3 OR r.receiver_id = :uid4)
               AND r.status = "accepted"
             ORDER BY r.responded_at DESC
@@ -667,82 +620,109 @@ class RideRequestController {
         ]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $formatted = array_map(function($r) {
-            return [
+        // 2. Team co-memberships from team_members
+        $teamSql = '
+            SELECT (100000 + tm2.id) AS connection_id,
+                   tm1.user_id AS current_user_id,
+                   tm2.user_id AS partner_id,
+                   tm2.created_at AS joined_at,
+                   u.full_name AS partner_name, u.avatar_url AS partner_avatar, u.is_verified AS partner_is_verified,
+                   u.city_state AS partner_city, u.phone_number AS partner_phone, u.email AS partner_email, u.bio AS partner_bio,
+                   p.motorcycle_brand_model, p.motorcycle_cc, p.riding_experience, p.riding_styles,
+                   COALESCE(rev.avg_rating, 5.0) AS partner_rating,
+                   COALESCE(rev.review_count, 0) AS partner_review_count,
+                   t.id AS team_rec_id, t.name AS team_name, t.destination AS team_destination,
+                   t.starting_point AS team_starting_point, t.dates AS team_dates, t.budget AS team_budget,
+                   t.distance AS team_distance, t.duration AS team_duration, t.meeting_point AS team_meeting_point,
+                   t.meeting_point_lat AS team_meeting_lat, t.meeting_point_lng AS team_meeting_lng,
+                   t.members AS team_members_count, t.leader_id AS team_leader_id
+            FROM team_members tm1
+            JOIN team_members tm2 ON tm1.team_id = tm2.team_id AND tm2.user_id != tm1.user_id AND tm2.status = "approved"
+            JOIN users u ON tm2.user_id = u.id
+            LEFT JOIN rider_profiles p ON u.id = p.user_id
+            LEFT JOIN (
+                SELECT reviewed_user_id, ROUND(AVG(rating), 1) AS avg_rating, COUNT(*) AS review_count
+                FROM rider_reviews
+                WHERE is_reported = 0
+                GROUP BY reviewed_user_id
+            ) rev ON u.id = rev.reviewed_user_id
+            JOIN teams t ON tm1.team_id = t.id
+            WHERE tm1.user_id = :uid_tm AND tm1.status = "approved"
+            ORDER BY tm2.created_at DESC
+        ';
+
+        $teamStmt = $db->prepare($teamSql);
+        $teamStmt->execute(['uid_tm' => $userId]);
+        $teamRows = $teamStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $mergedPartners = [];
+        $seenTeamPartnerKeys = [];
+
+        foreach (array_merge($teamRows, $rows) as $r) {
+            $pId = (int)$r['partner_id'];
+            $tId = !empty($r['team_rec_id']) ? (int)$r['team_rec_id'] : (!empty($r['team_id']) ? (int)$r['team_id'] : 0);
+            $dedupKey = "{$tId}_{$pId}";
+            if (in_array($dedupKey, $seenTeamPartnerKeys, true)) continue;
+            $seenTeamPartnerKeys[] = $dedupKey;
+
+            $dest = !empty($r['team_destination']) ? $r['team_destination'] : (!empty($r['req_destination']) ? $r['req_destination'] : 'Destination not set');
+            $start = !empty($r['team_starting_point']) ? $r['team_starting_point'] : (!empty($r['req_start_location']) ? $r['req_start_location'] : 'Chennai');
+            $mp = !empty($r['team_meeting_point']) ? $r['team_meeting_point'] : (!empty($r['req_meeting_point']) ? $r['req_meeting_point'] : 'Not set yet');
+            $mpLat = !empty($r['team_meeting_lat']) ? (float)$r['team_meeting_lat'] : (!empty($r['req_meeting_lat']) ? (float)$r['req_meeting_lat'] : null);
+            $mpLng = !empty($r['team_meeting_lng']) ? (float)$r['team_meeting_lng'] : (!empty($r['req_meeting_lng']) ? (float)$r['req_meeting_lng'] : null);
+
+            $teamId = !empty($r['team_rec_id']) ? (int)$r['team_rec_id'] : (!empty($r['team_id']) ? (int)$r['team_id'] : null);
+            $teamName = !empty($r['team_name']) ? (string)$r['team_name'] : 'Direct Ride Partner';
+            $budget = !empty($r['team_budget']) ? (int)$r['team_budget'] : (!empty($r['req_budget']) ? (int)$r['req_budget'] : 0);
+            $travelDate = !empty($r['team_dates']) ? (string)$r['team_dates'] : (!empty($r['req_travel_date']) ? (string)$r['req_travel_date'] : 'Upcoming Weekend');
+            $distance = !empty($r['team_distance']) ? (string)$r['team_distance'] : '150 km';
+
+            $mergedPartners[] = [
                 'connection_id' => (int)$r['connection_id'],
-                'partner_id' => (int)$r['partner_id'],
-                'partner_name' => $r['partner_name'],
-                'partner_avatar' => $r['partner_avatar'] ?? 'ic_avatar_1',
-                'partner_is_verified' => (bool)$r['partner_is_verified'],
-                'partner_city' => $r['partner_city'] ?? '',
-                'partner_phone' => $r['partner_phone'] ?? '',
-                'partner_bio' => $r['partner_bio'] ?? '',
-                'motorcycle_brand_model' => $r['motorcycle_brand_model'] ?? 'Motorcycle',
+                'partner_id' => $pId,
+                'partner_name' => (string)$r['partner_name'],
+                'partner_avatar' => !empty($r['partner_avatar']) ? (string)$r['partner_avatar'] : 'ic_avatar_1',
+                'partner_is_verified' => (bool)($r['partner_is_verified'] ?? false),
+                'partner_city' => !empty($r['partner_city']) ? (string)$r['partner_city'] : '',
+                'partner_phone' => !empty($r['partner_phone']) ? (string)$r['partner_phone'] : '',
+                'partner_email' => !empty($r['partner_email']) ? (string)$r['partner_email'] : '',
+                'partner_bio' => !empty($r['partner_bio']) ? (string)$r['partner_bio'] : '',
+                'motorcycle_brand_model' => !empty($r['motorcycle_brand_model']) ? (string)$r['motorcycle_brand_model'] : 'Motorcycle',
                 'motorcycle_cc' => (int)($r['motorcycle_cc'] ?? 350),
-                'riding_experience' => $r['riding_experience'] ?? 'Intermediate',
-                'riding_styles' => $r['riding_styles'] ?? '',
-                'rating' => (float)$r['partner_rating'],
-                'review_count' => (int)$r['partner_review_count'],
-                'route' => "{$r['start_location']} → {$r['destination']}",
-                'start_location' => $r['start_location'] ?? 'Chennai',
-                'destination' => $r['destination'],
-                'travel_date' => $r['travel_date'],
-                'budget' => (int)$r['proposed_budget'],
-                'connected_since' => $r['responded_at'] ?? $r['created_at']
+                'riding_experience' => !empty($r['riding_experience']) ? (string)$r['riding_experience'] : 'Intermediate',
+                'riding_styles' => !empty($r['riding_styles']) ? (string)$r['riding_styles'] : '',
+                'rating' => (float)($r['partner_rating'] ?? 5.0),
+                'review_count' => (int)($r['partner_review_count'] ?? 0),
+                'route' => "{$start} → {$dest}",
+                'start_location' => $start,
+                'destination' => $dest,
+                'travel_date' => $travelDate,
+                'budget' => $budget,
+                'connected_since' => !empty($r['responded_at']) ? $r['responded_at'] : (!empty($r['joined_at']) ? $r['joined_at'] : date('c')),
+                'team_id' => $teamId,
+                'team_name' => $teamName,
+                'meeting_point' => $mp,
+                'meeting_point_lat' => $mpLat,
+                'meeting_point_lng' => $mpLng,
+                'distance' => $distance,
+                'members_count' => (int)($r['team_members_count'] ?? 2),
+                'riding_status' => 'Accepted',
+                'is_team_owner' => ((int)($r['team_leader_id'] ?? 0) === $userId)
             ];
-        }, $rows);
+        }
 
-        Response::success($formatted, 'Accepted rider connections retrieved');
+        error_log("RouteMate: getConnections for User #{$userId} returned " . count($mergedPartners) . " connected partners");
+
+        Response::success($mergedPartners, 'Accepted rider connections retrieved');
     }
 
-    /**
-     * DELETE /api/rider-requests/connections/{id}
-     * Disconnect an accepted rider connection.
-     */
-    public function disconnect(int $connectionId): void {
-        $user = AuthMiddleware::authenticate(false);
-        $userId = (int)$user['id'];
-
-        $db = Database::getConnection();
-
-        $stmt = $db->prepare('
-            SELECT * FROM rider_connection_requests
-            WHERE id = :id AND status = "accepted"
-            LIMIT 1
-        ');
-        $stmt->execute(['id' => $connectionId]);
-        $conn = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$conn) {
-            Response::error('Active connection not found', 404);
-        }
-
-        if ((int)$conn['sender_id'] !== $userId && (int)$conn['receiver_id'] !== $userId) {
-            Response::error('Unauthorized: You are not part of this rider connection', 403);
-        }
-
-        try {
-            $delStmt = $db->prepare('DELETE FROM rider_connection_requests WHERE id = :id');
-            $delStmt->execute(['id' => $connectionId]);
-
-            Response::success([
-                'connection_id' => $connectionId,
-                'disconnected' => true
-            ], 'Rider connection removed successfully.');
-
-        } catch (\Throwable $e) {
-            Response::error('Failed to disconnect rider: ' . $e->getMessage(), 500);
-        }
-    }
-
-    private static function formatTimeAgo(string $datetime): string {
-        $time = strtotime($datetime);
+    private static function formatTimeAgo(string $timestamp): String {
+        $time = strtotime($timestamp);
+        if (!$time) return 'Just now';
         $diff = time() - $time;
         if ($diff < 60) return 'Just now';
-        if ($diff < 3600) return (int)($diff / 60) . 'm ago';
-        if ($diff < 86400) return (int)($diff / 3600) . 'h ago';
-        if ($diff < 604800) return (int)($diff / 86400) . 'd ago';
-        return date('M j, Y', $time);
+        if ($diff < 3600) return floor($diff / 60) . ' mins ago';
+        if ($diff < 86400) return floor($diff / 3600) . ' hours ago';
+        return floor($diff / 86400) . ' days ago';
     }
 }
-

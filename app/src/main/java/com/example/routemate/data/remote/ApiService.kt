@@ -86,11 +86,33 @@ interface ApiService {
         @Path("id") tripId: Int
     ): ApiResponse<Unit>
 
+    @GET("trips/{id}/meeting-point")
+    suspend fun getTripMeetingPoint(
+        @Path("id") tripId: Int
+    ): ApiResponse<TripMeetingPointResponseDto>
+
     @PUT("trips/{id}/meeting-point")
     suspend fun updateMeetingPoint(
         @Path("id") tripId: Int,
         @Body request: UpdateMeetingPointRequest
-    ): ApiResponse<Unit>
+    ): ApiResponse<MeetingPointDto>
+
+    @PUT("trips/{id}/meeting-point/respond")
+    suspend fun respondToMeetingPoint(
+        @Path("id") tripId: Int,
+        @Body request: RespondMeetingPointRequest
+    ): ApiResponse<MeetingPointDto>
+
+    @DELETE("trips/{id}/meeting-point")
+    suspend fun deleteTripMeetingPoint(
+        @Path("id") tripId: Int
+    ): ApiResponse<Map<String, Any>>
+
+    @PUT("trips/{id}/phase")
+    suspend fun updateTripPhase(
+        @Path("id") tripId: Int,
+        @Body request: UpdateTripPhaseRequest
+    ): ApiResponse<UpdateTripPhaseResponseDto>
 
     // --- LEARNING HUB ---
     @GET("learning")
@@ -219,6 +241,35 @@ interface ApiService {
     @DELETE("rider-requests/connections/{id}")
     suspend fun disconnectConnection(@Path("id") connectionId: Int): ApiResponse<Map<String, Any>>
 
+    @GET("teams/{id}/meeting-point")
+    suspend fun getTeamMeetingPoint(@Path("id") teamId: Int): ApiResponse<MeetingPointResponseDto>
+
+    @POST("teams/{id}/meeting-point")
+    suspend fun updateTeamMeetingPoint(
+        @Path("id") teamId: Int,
+        @Body body: UpdateMeetingPointRequest
+    ): ApiResponse<MeetingPointResponseDto>
+
+    @GET("rider-requests/connections/{id}/meeting-point")
+    suspend fun getConnectionMeetingPoint(@Path("id") connectionId: Int): ApiResponse<MeetingPointResponseDto>
+
+    @POST("rider-requests/connections/{id}/meeting-point")
+    suspend fun updateConnectionMeetingPoint(
+        @Path("id") connectionId: Int,
+        @Body body: UpdateMeetingPointRequest
+    ): ApiResponse<MeetingPointResponseDto>
+
+    @POST("teams/{id}/locations")
+    suspend fun updateTeamLocation(
+        @Path("id") teamId: Int,
+        @Body request: UpdateRiderLocationRequest
+    ): ApiResponse<Unit>
+
+    @GET("teams/{id}/locations")
+    suspend fun getTeamLocations(
+        @Path("id") teamId: Int
+    ): ApiResponse<LiveTripLocationsResponseDto>
+
     // --- AI MOTORCYCLE TRAVEL ASSISTANT ---
     @POST("ai/ask")
     suspend fun askAi(@Body request: AiAskRequest): ApiResponse<AiAskResponseData>
@@ -249,6 +300,9 @@ interface ApiService {
 
     @DELETE("ai/history/{id}")
     suspend fun deleteAiHistory(@Path("id") id: Int): ApiResponse<Unit>
+
+    @POST("ai/feedback")
+    suspend fun submitAiFeedback(@Body request: Map<String, Any?>): ApiResponse<Map<String, Any>>
 
     // --- DESTINATION DISCOVERY & HIMALAYAN EXPEDITIONS ---
     @GET("destinations")

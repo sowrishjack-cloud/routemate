@@ -12,15 +12,18 @@ class SessionManager private constructor(context: Context) {
     private val _isLoggedIn = MutableStateFlow(hasToken())
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
 
-    fun saveAuth(token: String, userId: Int, email: String, name: String) {
-        prefs.edit()
+    fun saveAuth(token: String, userId: Int, email: String, name: String, city: String? = null) {
+        val editor = prefs.edit()
             .putBoolean(KEY_INITIALIZED, true)
             .putString(KEY_TOKEN, token)
             .putInt(KEY_USER_ID, userId)
             .putString(KEY_EMAIL, email)
             .putString(KEY_NAME, name)
             .putBoolean(KEY_IS_GUEST, false)
-            .apply()
+        if (!city.isNullOrBlank()) {
+            editor.putString(KEY_CITY, city)
+        }
+        editor.apply()
         _isLoggedIn.value = true
     }
 
@@ -38,11 +41,13 @@ class SessionManager private constructor(context: Context) {
 
     fun getToken(): String? = prefs.getString(KEY_TOKEN, null)
 
-    fun getUserId(): Int = prefs.getInt(KEY_USER_ID, 1)
+    fun getUserId(): Int = prefs.getInt(KEY_USER_ID, -1)
 
-    fun getUserEmail(): String? = prefs.getString(KEY_EMAIL, "arjun@routemate.dev")
+    fun getUserEmail(): String? = prefs.getString(KEY_EMAIL, null)
 
-    fun getUserName(): String? = prefs.getString(KEY_NAME, "Arjun Kumar")
+    fun getUserName(): String? = prefs.getString(KEY_NAME, null)
+
+    fun getCity(): String? = prefs.getString(KEY_CITY, null)
 
     fun isGuest(): Boolean = prefs.getBoolean(KEY_IS_GUEST, false)
 
@@ -61,17 +66,11 @@ class SessionManager private constructor(context: Context) {
     }
 
     /**
-     * Initializes pre-authenticated session for first-time app launch
-     * so user is ready to use the app immediately until they explicitly log out.
+     * First-time app launch setup (No automatic fake user login)
      */
     fun initFirstRunIfEmpty() {
         if (!prefs.contains(KEY_INITIALIZED)) {
-            saveAuth(
-                token = "jwt_seed_token_arjun_1",
-                userId = 1,
-                email = "arjun@routemate.dev",
-                name = "Arjun Kumar"
-            )
+            prefs.edit().putBoolean(KEY_INITIALIZED, true).apply()
         }
     }
 
@@ -81,11 +80,14 @@ class SessionManager private constructor(context: Context) {
         private const val KEY_USER_ID = "logged_in_user_id"
         private const val KEY_EMAIL = "logged_in_email"
         private const val KEY_NAME = "logged_in_name"
+        private const val KEY_CITY = "logged_in_city"
         private const val KEY_IS_GUEST = "logged_in_is_guest"
         private const val KEY_INITIALIZED = "has_initialized_session"
 
         @Volatile
         private var instance: SessionManager? = null
+
+        fun getInstanceOrNull(): SessionManager? = instance
 
         fun getInstance(context: Context): SessionManager {
             return instance ?: synchronized(this) {
