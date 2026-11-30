@@ -1,5 +1,5 @@
 -- RouteMate Migration 002: Group Chat and Budget Splitter Tables
-USE `routemate_db`;
+-- Uses active connection database.
 
 CREATE TABLE IF NOT EXISTS `team_messages` (
     `id` int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY,

@@ -47,6 +47,8 @@ fun MatchScreen(
     onOpenIncomingRequests: () -> Unit = {},
     onOpenSentRequests: () -> Unit = {},
     onOpenConnections: () -> Unit = {},
+    isProfileCompleted: Boolean = true,
+    onCompleteProfileClick: () -> Unit = {},
     viewModel: MatchViewModel = viewModel(),
     rideRequestViewModel: RideRequestViewModel = viewModel()
 ) {
@@ -55,6 +57,7 @@ fun MatchScreen(
     val isDark = AppSettingsState.isDarkMode
 
     var riderToConnect by remember { mutableStateOf<Rider?>(null) }
+    var showProfileRequiredDialog by remember { mutableStateOf(false) }
     var startLocation by remember { mutableStateOf("Chennai") }
     var travelDate by remember { mutableStateOf("") }
     var proposedBudget by remember { mutableStateOf("") }
@@ -172,6 +175,48 @@ fun MatchScreen(
                             tint = Color(0xFF42D9F5),
                             modifier = Modifier.size(32.dp)
                         )
+                    }
+                }
+            }
+
+            // Profile Completion Guard Banner
+            if (!isProfileCompleted) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Complete your rider profile to access this feature.",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "You must complete personal, motorcycle, and experience details before sending ride requests or matching.",
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                                fontSize = 11.sp
+                            )
+                        }
+                        Button(
+                            onClick = onCompleteProfileClick,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Complete", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -625,11 +670,15 @@ fun MatchScreen(
                     rider = rider,
                     onViewDetails = onSelectRider,
                     onConnectClick = { selected ->
-                        riderToConnect = selected
-                        startLocation = if (selected.startingPoint.isNotBlank()) selected.startingPoint else "Chennai"
-                        travelDate = selected.dates
-                        proposedBudget = selected.budget.toString()
-                        message = "Hey ${selected.name}! Saw your ride to ${selected.destination}. Would love to ride together!"
+                        if (!isProfileCompleted) {
+                            showProfileRequiredDialog = true
+                        } else {
+                            riderToConnect = selected
+                            startLocation = if (selected.startingPoint.isNotBlank()) selected.startingPoint else ""
+                            travelDate = selected.dates
+                            proposedBudget = if (selected.budget > 0) selected.budget.toString() else ""
+                            message = "Hey ${selected.name}! Saw your ride to ${selected.destination}. Would love to ride together!"
+                        }
                     }
                 )
             }
@@ -645,6 +694,27 @@ fun MatchScreen(
             .align(Alignment.BottomCenter)
             .padding(16.dp)
     )
+
+    if (showProfileRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileRequiredDialog = false },
+            title = { Text("Profile Completion Required", fontWeight = FontWeight.Bold) },
+            text = { Text("Complete your rider profile to access this feature.") },
+            confirmButton = {
+                Button(onClick = {
+                    showProfileRequiredDialog = false
+                    onCompleteProfileClick()
+                }) {
+                    Text("Complete Profile")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileRequiredDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
 
     // SEND RIDE REQUEST DIALOG
     if (riderToConnect != null) {
@@ -755,6 +825,7 @@ fun MatchScreen(
                             travelDate = travelDate,
                             proposedBudget = budgetInt,
                             message = message,
+                            teamId = targetRider.teamId,
                             onSuccess = {
                                 riderToConnect = null
                             }

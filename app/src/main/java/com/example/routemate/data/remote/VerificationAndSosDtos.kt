@@ -6,15 +6,30 @@ import com.google.gson.annotations.SerializedName
 // RIDER VERIFICATION DTOs
 // ==========================================
 
+data class VerificationDocumentDto(
+    @SerializedName("id") val id: Int = 0,
+    @SerializedName("doc_slot") val docSlot: String = "",
+    @SerializedName("document_type") val documentType: String = "",
+    @SerializedName("original_filename") val originalFilename: String = "",
+    @SerializedName("mime_type") val mimeType: String = "",
+    @SerializedName("file_size") val fileSize: Long = 0L,
+    @SerializedName("status") val status: String = "uploaded",
+    @SerializedName("file_url") val fileUrl: String = "",
+    @SerializedName("uploaded_at") val uploadedAt: String? = null
+)
+
 data class VerificationStatusDto(
     @SerializedName("verification_id") val verificationId: Int? = null,
     @SerializedName("is_verified") val isVerified: Boolean = false,
+    @SerializedName("is_admin") val isAdmin: Boolean = false,
+    @SerializedName("full_name") val fullName: String? = null,
     @SerializedName("verification_status") val verificationStatus: String = "unverified", // "unverified", "pending", "approved", "rejected"
     @SerializedName("document_type") val documentType: String? = null,
     @SerializedName("masked_license") val maskedLicense: String? = null,
     @SerializedName("rejection_reason") val rejectionReason: String? = null,
     @SerializedName("submitted_at") val submittedAt: String? = null,
-    @SerializedName("reviewed_at") val reviewedAt: String? = null
+    @SerializedName("reviewed_at") val reviewedAt: String? = null,
+    @SerializedName("documents") val documents: List<VerificationDocumentDto> = emptyList()
 )
 
 data class SubmitVerificationRequest(
@@ -23,7 +38,39 @@ data class SubmitVerificationRequest(
     @SerializedName("license_number") val licenseNumber: String? = null,
     @SerializedName("id_document_path") val idDocumentPath: String? = null,
     @SerializedName("vehicle_rc_path") val vehicleRcPath: String? = null,
-    @SerializedName("selfie_path") val selfiePath: String? = null
+    @SerializedName("selfie_path") val selfiePath: String? = null,
+    @SerializedName("id_document_id") val idDocumentId: Int? = null,
+    @SerializedName("vehicle_rc_id") val vehicleRcId: Int? = null,
+    @SerializedName("selfie_id") val selfieId: Int? = null,
+    @SerializedName("face_check_status") val faceCheckStatus: String = "not_run",
+    @SerializedName("face_similarity_score") val faceSimilarityScore: Double? = null,
+    @SerializedName("consent_given") val consentGiven: Boolean = false
+)
+
+data class AdminVerificationSubmissionDto(
+    @SerializedName("id") val id: Int = 0,
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("full_name") val fullName: String = "",
+    @SerializedName("document_type") val documentType: String = "",
+    @SerializedName("masked_license") val maskedLicense: String? = null,
+    @SerializedName("verification_status") val verificationStatus: String = "pending",
+    @SerializedName("rejection_reason") val rejectionReason: String? = null,
+    @SerializedName("face_check_status") val faceCheckStatus: String? = null,
+    @SerializedName("face_similarity_score") val faceSimilarityScore: Double? = null,
+    @SerializedName("submitted_at") val submittedAt: String = "",
+    @SerializedName("reviewed_at") val reviewedAt: String? = null,
+    @SerializedName("email") val email: String = "",
+    @SerializedName("phone_number") val phoneNumber: String? = null,
+    @SerializedName("documents") val documents: List<VerificationDocumentDto> = emptyList()
+)
+
+data class AdminVerificationsResponseDto(
+    @SerializedName("total_pending") val totalPending: Int = 0,
+    @SerializedName("submissions") val submissions: List<AdminVerificationSubmissionDto> = emptyList()
+)
+
+data class AdminRejectRequest(
+    @SerializedName("rejection_reason") val rejectionReason: String
 )
 
 // ==========================================

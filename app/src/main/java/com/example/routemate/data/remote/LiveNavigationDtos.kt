@@ -12,7 +12,8 @@ data class UpdateRiderLocationRequest(
     @SerializedName("speed") val speed: Float = 0f,
     @SerializedName("bearing") val bearing: Float = 0f,
     @SerializedName("accuracy") val accuracy: Float = 0f,
-    @SerializedName("is_sharing") val isSharing: Boolean = true
+    @SerializedName("is_sharing") val isSharing: Boolean = true,
+    @SerializedName("timestamp") val timestamp: Long = System.currentTimeMillis()
 )
 
 data class LiveRiderLocationDto(

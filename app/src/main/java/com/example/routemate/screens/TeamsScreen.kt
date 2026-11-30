@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -59,6 +60,8 @@ fun TeamsScreen(
     onSelectTeam: (Team) -> Unit,
     onOpenChat: (Team) -> Unit = {},
     onOpenBudget: (Team) -> Unit = {},
+    isProfileCompleted: Boolean = true,
+    onCompleteProfileClick: () -> Unit = {},
     viewModel: TeamsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -67,6 +70,7 @@ fun TeamsScreen(
     var showTeamSelector by remember { mutableStateOf(false) }
     var teamSelectorAction by remember { mutableStateOf("chat") } // "chat" or "budget"
     var showCreateTeamDialog by remember { mutableStateOf(false) }
+    var showProfileRequiredDialog by remember { mutableStateOf(false) }
 
     PullToRefreshBox(
         isRefreshing = uiState.isLoading,
@@ -124,7 +128,13 @@ fun TeamsScreen(
             }
 
             Button(
-                onClick = { showCreateTeamDialog = true },
+                onClick = {
+                    if (!isProfileCompleted) {
+                        showProfileRequiredDialog = true
+                    } else {
+                        showCreateTeamDialog = true
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isDark) Cyan else OceanBlue,
                     contentColor = if (isDark) DeepNavy else Color.White
@@ -135,6 +145,36 @@ fun TeamsScreen(
                 Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("+ Create Team", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (!isProfileCompleted) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                    Text(
+                        "Complete your rider profile to access this feature.",
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = onCompleteProfileClick,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Complete", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 
@@ -297,11 +337,18 @@ fun TeamsScreen(
                 TeamCard(
                     team = team,
                     onViewDetails = { onSelectTeam(team) },
-                    onJoinTeam = { t -> viewModel.joinTeam(t.id) },
+                    onJoinTeam = { t ->
+                        if (!isProfileCompleted) {
+                            showProfileRequiredDialog = true
+                        } else {
+                            viewModel.joinTeam(t.id)
+                        }
+                    },
                     onOpenChat = { t -> onOpenChat(t) },
                     onOpenBudget = { t -> onOpenBudget(t) },
                     isJoinLoading = uiState.joiningTeamId == team.id,
-                    isRequested = uiState.requestedTeamIds.contains(team.id),
+                    isRequested = team.isRequested || uiState.requestedTeamIds.contains(team.id),
+                    isMember = team.isMember,
                     isOwnTeam = currentUid > 0 && team.leaderId == currentUid
                 )
             }
@@ -387,6 +434,27 @@ fun TeamsScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { showTeamSelector = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    if (showProfileRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileRequiredDialog = false },
+            title = { Text("Profile Completion Required", fontWeight = FontWeight.Bold) },
+            text = { Text("Complete your rider profile to access this feature.") },
+            confirmButton = {
+                Button(onClick = {
+                    showProfileRequiredDialog = false
+                    onCompleteProfileClick()
+                }) {
+                    Text("Complete Profile")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileRequiredDialog = false }) {
                     Text("Close")
                 }
             }
@@ -545,23 +613,33 @@ private fun CreateTeamDialog(
             fusedClient.lastLocation.addOnSuccessListener { loc ->
                 if (loc != null) {
                     coroutineScope.launch(Dispatchers.IO) {
+                        var placeName: String? = null
                         try {
                             val geocoder = Geocoder(context, Locale.getDefault())
                             @Suppress("DEPRECATION")
                             val addresses = geocoder.getFromLocation(loc.latitude, loc.longitude, 1)
                             val addr = addresses?.firstOrNull()
-                            val placeName = addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea ?: String.format(Locale.US, "%.4f, %.4f", loc.latitude, loc.longitude)
-                            withContext(Dispatchers.Main) {
+                            val candidate = addr?.locality ?: addr?.subLocality ?: addr?.subAdminArea ?: addr?.adminArea
+                            if (!candidate.isNullOrBlank() && !com.example.routemate.utils.LocationDisplayFormatter.isCoordinateOrIdString(candidate)) {
+                                placeName = candidate
+                            }
+                        } catch (_: Exception) {}
+
+                        if (placeName == null) {
+                            val resolved = DynamicRoutingEngine.reverseGeocode(loc.latitude, loc.longitude, "")
+                            if (resolved.isNotBlank() && !com.example.routemate.utils.LocationDisplayFormatter.isCoordinateOrIdString(resolved)) {
+                                placeName = resolved
+                            }
+                        }
+
+                        withContext(Dispatchers.Main) {
+                            if (!placeName.isNullOrBlank()) {
                                 startingPoint = placeName
                                 validationError = null
-                                isDetectingLocation = false
+                            } else {
+                                validationError = "Could not detect your city name. Please enter your starting city manually."
                             }
-                        } catch (e: Exception) {
-                            withContext(Dispatchers.Main) {
-                                startingPoint = String.format(Locale.US, "%.4f, %.4f", loc.latitude, loc.longitude)
-                                validationError = null
-                                isDetectingLocation = false
-                            }
+                            isDetectingLocation = false
                         }
                     }
                 } else {

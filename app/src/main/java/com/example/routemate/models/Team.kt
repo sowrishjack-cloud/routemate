@@ -16,5 +16,8 @@ data class Team(
     val duration: String = "",
     val meetingPoint: String = "",
     val leaderIsVerified: Boolean = false,
-    val leaderId: Int = 0
+    val leaderId: Int = 0,
+    val isMember: Boolean = false,
+    val isRequested: Boolean = false,
+    val membershipStatus: String = "none"
 )

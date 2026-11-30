@@ -6,6 +6,7 @@ namespace RouteMate\Controllers;
 use RouteMate\Config\Database;
 use RouteMate\Helpers\Response;
 use RouteMate\Middleware\AuthMiddleware;
+use RouteMate\Services\AiIntelligence\TripCostPredictionService;
 use PDO;
 
 class BudgetController {
@@ -18,12 +19,7 @@ class BudgetController {
         $team = $teamStmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$team) {
-            return [
-                'id' => $teamId,
-                'name' => 'Team #' . $teamId,
-                'leader_id' => $userId,
-                'budget' => 5000
-            ];
+            Response::error('Team not found', 404);
         }
 
         if ((int)$team['leader_id'] === $userId) {
@@ -31,7 +27,7 @@ class BudgetController {
         }
 
         $memberStmt = $db->prepare('
-            SELECT id FROM team_members 
+            SELECT id FROM team_members
             WHERE team_id = :team_id AND user_id = :user_id AND status = "approved"
             LIMIT 1
         ');
@@ -40,26 +36,7 @@ class BudgetController {
             return $team;
         }
 
-        // Auto-join / ensure approved membership for authenticated user opening team tools
-        try {
-            $addStmt = $db->prepare('
-                INSERT INTO team_members (team_id, user_id, role, status, created_at)
-                VALUES (:team_id, :user_id, "member", "approved", NOW())
-                ON DUPLICATE KEY UPDATE status = "approved"
-            ');
-            $addStmt->execute(['team_id' => $teamId, 'user_id' => $userId]);
-
-            $countStmt = $db->prepare('
-                UPDATE teams SET members = (
-                    SELECT COUNT(DISTINCT user_id) FROM team_members WHERE team_id = :tid AND status = "approved"
-                ) WHERE id = :id
-            ');
-            $countStmt->execute(['tid' => $teamId, 'id' => $teamId]);
-        } catch (\Throwable $e) {
-            // Ignore if already member or duplicate
-        }
-
-        return $team;
+        Response::error('Unauthorized: Only approved team members can access team budget', 403);
     }
 
     /**
@@ -87,13 +64,8 @@ class BudgetController {
      * GET /api/teams/{id}/expenses
      */
     public function getExpenses(int $teamId): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id, email, full_name, phone_number, age, city_state, bio, avatar_url, is_verified, role FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $db = Database::getConnection();
         $team = $this->verifyTeamMembership($db, $teamId, $userId);
@@ -152,11 +124,26 @@ class BudgetController {
             ];
         }
 
+        $anomalies = [];
+        $predictedCost = null;
+        try {
+            $costService = new TripCostPredictionService();
+            $teamMetaStmt = $db->prepare('SELECT distance, members FROM teams WHERE id = :id LIMIT 1');
+            $teamMetaStmt->execute(['id' => $teamId]);
+            $teamMeta = $teamMetaStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+            $distKm = (float)preg_replace('/[^0-9.]/', '', (string)($teamMeta['distance'] ?? '250')) ?: 250.0;
+            $memberCnt = max(1, (int)($teamMeta['members'] ?? 2));
+            $predictedCost = $costService->predict($distKm, 350, $memberCnt, $teamId);
+            $anomalies = $predictedCost['anomalies'] ?? [];
+        } catch (\Throwable $ignored) {}
+
         Response::success([
             'team_id' => $teamId,
             'team_name' => $team['name'],
             'total_expenses_count' => count($expenses),
-            'expenses' => $expenses
+            'expenses' => $expenses,
+            'anomalies' => $anomalies,
+            'predicted_cost' => $predictedCost
         ], 'Expenses retrieved successfully');
     }
 
@@ -164,13 +151,8 @@ class BudgetController {
      * POST /api/teams/{id}/expenses
      */
     public function createExpense(int $teamId): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id, email, full_name, phone_number, age, city_state, bio, avatar_url, is_verified, role FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $db = Database::getConnection();
         $team = $this->verifyTeamMembership($db, $teamId, $userId);
@@ -315,6 +297,41 @@ class BudgetController {
             $fetchStmt->execute(['id' => $expenseId]);
             $createdExpense = $fetchStmt->fetch(PDO::FETCH_ASSOC);
 
+            $anomalyWarning = null;
+            $splitFetch = $db->prepare('
+                SELECT s.id, s.expense_id, s.user_id, s.share_amount, s.settlement_status,
+                       u.full_name AS user_name, u.avatar_url AS user_avatar
+                FROM expense_splits s
+                JOIN users u ON s.user_id = u.id
+                WHERE s.expense_id = :eid
+                ORDER BY u.full_name ASC
+            ');
+            $splitFetch->execute(['eid' => $expenseId]);
+            $formattedSplits = array_map(static function ($sp) {
+                return [
+                    'id' => (int)$sp['id'],
+                    'expense_id' => (int)$sp['expense_id'],
+                    'user_id' => (int)$sp['user_id'],
+                    'user_name' => (string)($sp['user_name'] ?? 'Rider'),
+                    'user_avatar' => $sp['user_avatar'] ?? null,
+                    'share_amount' => (float)$sp['share_amount'],
+                    'settlement_status' => (string)($sp['settlement_status'] ?? 'pending')
+                ];
+            }, $splitFetch->fetchAll(PDO::FETCH_ASSOC));
+
+            $anomalyWarning = null;
+            try {
+                $anomalies = (new TripCostPredictionService())->detectAnomaliesForTeam($db, $teamId);
+                foreach ($anomalies as $anom) {
+                    if ((int)$anom['expense_id'] === $expenseId) {
+                        $anomalyWarning = $anom;
+                        break;
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log('Anomaly detection warning for expense ' . $expenseId . ': ' . $e->getMessage());
+            }
+
             Response::success([
                 'id' => (int)$createdExpense['id'],
                 'team_id' => (int)$createdExpense['team_id'],
@@ -328,14 +345,15 @@ class BudgetController {
                 'notes' => $createdExpense['notes'] ?? '',
                 'created_at' => $createdExpense['created_at'],
                 'is_mine' => ((int)$createdExpense['paid_by'] === $userId),
-                'splits' => $splitsToInsert
+                'splits' => $formattedSplits,
+                'anomaly_warning' => $anomalyWarning
             ], 'Expense created successfully', 201);
 
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
-            Response::error('Failed to save expense: ' . $e->getMessage(), 500);
+            Response::serverError('Failed to save expense', $e, 500);
         }
     }
 
@@ -377,13 +395,8 @@ class BudgetController {
      * GET /api/teams/{id}/budget-summary
      */
     public function getSummary(int $teamId): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id, email, full_name, phone_number, age, city_state, bio, avatar_url, is_verified, role FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $db = Database::getConnection();
         $team = $this->verifyTeamMembership($db, $teamId, $userId);

@@ -68,6 +68,19 @@ fun EmergencySosScreen(
 
     // Location state
     var currentLocation by remember { mutableStateOf<Location?>(null) }
+    var resolvedLocationLabel by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(currentLocation?.latitude, currentLocation?.longitude) {
+        val loc = currentLocation
+        if (loc != null && loc.latitude != 0.0) {
+            val resolved = com.example.routemate.data.remote.DynamicRoutingEngine.reverseGeocode(
+                loc.latitude,
+                loc.longitude,
+                fallbackLabel = "Current GPS location"
+            )
+            resolvedLocationLabel = resolved
+        }
+    }
     var hasLocationPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -425,7 +438,12 @@ fun EmergencySosScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    Text("GPS: ${String.format("%.5f", currentLocation?.latitude)}, ${String.format("%.5f", currentLocation?.longitude)}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = DeepNavy)
+                                    Text(
+                                        "Location: ${resolvedLocationLabel ?: "Live GPS location locked"}",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = DeepNavy
+                                    )
                                     Text(mapLink ?: "", fontSize = 11.sp, color = OceanBlue)
                                 }
                             }
@@ -621,8 +639,8 @@ fun EmergencySosScreen(
                                     color = if (isDark) DarkTextPrimary else DeepNavy
                                 )
                                 Text(
-                                    if (currentLocation != null) "Lat: ${String.format("%.4f", currentLocation?.latitude)}, Lng: ${String.format("%.4f", currentLocation?.longitude)}"
-                                    else if (!hasLocationPermission) "Tap Grant to include exact coordinates"
+                                    if (currentLocation != null) (resolvedLocationLabel ?: "Resolving current place name...")
+                                    else if (!hasLocationPermission) "Tap Grant to include your location"
                                     else "Acquiring GPS fix...",
                                     fontSize = 11.sp,
                                     color = if (isDark) DarkTextSecondary else Color.Gray
@@ -731,8 +749,11 @@ fun EmergencySosScreen(
                                 Text("Note: $customMessage", fontSize = 11.sp, color = if (isDark) DarkTextSecondary else Color.DarkGray)
                             }
                             if (currentLocation != null) {
-                                Text("GPS: ${String.format(Locale.US, "%.4f", currentLocation?.latitude)}, ${String.format(
-                                    Locale.US, "%.4f", currentLocation?.longitude)}", fontSize = 11.sp, color = OceanBlue)
+                                Text(
+                                    "Location: ${resolvedLocationLabel ?: "Live GPS location attached"}",
+                                    fontSize = 11.sp,
+                                    color = OceanBlue
+                                )
                             }
                         }
                     }
@@ -752,7 +773,7 @@ fun EmergencySosScreen(
                             type = selectedType,
                             latitude = currentLocation?.latitude,
                             longitude = currentLocation?.longitude,
-                            address = if (currentLocation != null) "GPS Lat: ${currentLocation?.latitude}, Lng: ${currentLocation?.longitude}" else null,
+                            address = if (currentLocation != null) (resolvedLocationLabel ?: "Live GPS location") else null,
                             message = customMessage.ifBlank { null },
                             notifyTeam = notifyTeamMembers
                         )

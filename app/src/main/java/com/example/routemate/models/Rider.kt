@@ -12,5 +12,8 @@ data class Rider(
     val distance: String = "340 km",
     val duration: String = "6 hours",
     val meetingPoint: String = "",
-    val isVerified: Boolean = false
+    val isVerified: Boolean = false,
+    val trustScore: Int? = null,
+    val trustTags: List<String> = emptyList(),
+    val teamId: Int? = null
 )

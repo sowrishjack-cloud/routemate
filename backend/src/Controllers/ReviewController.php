@@ -80,6 +80,11 @@ class ReviewController {
 
         $reviewId = (int)$db->lastInsertId();
 
+        // Flag obvious spam/duplicate reviews for admin check without auto-blocking submission
+        try {
+            (new \RouteMate\Services\AiIntelligence\TrustAndSafetyService())->runModerationScan(false);
+        } catch (\Throwable $ignored) {}
+
         // Notify target rider
         $notif = $db->prepare('
             INSERT INTO notifications (user_id, title, message, type)

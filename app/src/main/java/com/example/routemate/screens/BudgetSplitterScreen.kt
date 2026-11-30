@@ -172,6 +172,44 @@ fun BudgetSplitterScreen(
                 BudgetSummaryHeaderCard(summary = summary, isDark = isDark)
             }
 
+            // 1b. AI Cost Prediction & Expense Anomaly Warnings
+            if (uiState.anomalies.isNotEmpty() || uiState.predictedCost != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (uiState.anomalies.isNotEmpty()) Color(0xFFFFF7ED) else if (isDark) DarkSurfaceVariant else Color(0xFFEDF5FF)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        uiState.predictedCost?.let { pred ->
+                            Text(
+                                text = "AI Predicted Group Budget: ₹${pred.totalEstimatedCost.toInt()} (₹${pred.costPerRider.toInt()}/rider • ${if (pred.modelMode == "linear_regression_calibrated") "Regression" else "Rule Baseline"})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isDark) DarkTextPrimary else Color(0xFF101D40)
+                            )
+                        }
+                        if (uiState.anomalies.isNotEmpty()) {
+                            uiState.anomalies.take(2).forEach { anom ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "${anom.title}: ${anom.explanation}",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF92400E),
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Tab Selector: Expenses vs Settlements
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,

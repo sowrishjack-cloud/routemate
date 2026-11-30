@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="verification_captures" path="verification_captures/" />
+    <cache-path name="verification_previews" path="verification_previews/" />
+    <cache-path name="verification_uploads" path="verification_uploads/" />
+</paths>

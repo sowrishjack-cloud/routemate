@@ -53,13 +53,8 @@ class LearningController {
     }
 
     public function saveProgress(int $resourceId): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id, email, full_name, avatar_url FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $db = Database::getConnection();
 
@@ -91,8 +86,8 @@ class LearningController {
                 'completed_at' => date('Y-m-d H:i:s')
             ], "Learning progress recorded for '{$resource['title']}'");
 
-        } catch (\Exception $e) {
-            Response::error('Failed to save learning progress: ' . $e->getMessage(), 500);
+        } catch (\Throwable $e) {
+            Response::serverError('Failed to save learning progress', $e, 500);
         }
     }
 }

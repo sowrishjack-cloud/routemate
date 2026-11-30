@@ -26,10 +26,11 @@ class LiveNavigationViewModel(
 ) : ViewModel() {
 
     companion object {
-        const val POLL_INTERVAL_MS = 3000L
+        const val POLL_INTERVAL_MS = 2500L
         const val DEFAULT_ARRIVAL_RADIUS_METERS = 100f
         const val OFFLINE_THRESHOLD_SECONDS = 30
-        private val RIDER_ROUTE_COLORS = listOf("#00E5FF", "#FF9100", "#10B981", "#A855F7")
+        const val STALE_REMOVE_SECONDS = 300
+        private val RIDER_ROUTE_COLORS = listOf("#2563EB", "#8493A8", "#0F9D8A", "#22C7D9")
     }
 
     private val _uiState = MutableStateFlow(LiveNavigationUiState())
@@ -39,6 +40,11 @@ class LiveNavigationViewModel(
     private var searchJob: Job? = null
     private var latestGpsData: RiderGpsData = RiderGpsData()
     private var latestRemoteRiders: List<LiveRiderLocationDto> = emptyList()
+    private var lastLocalGpsTimestamp: Long = 0L
+    private var lastPushTimeMs: Long = 0L
+    private var lastPushedLat: Double = 0.0
+    private var lastPushedLng: Double = 0.0
+    private var isSharingEnabled: Boolean = true
     private var hasAutoTriggeredPhase2 = false
     private var hasComputedInitialConvergence = false
     private var initializedKey: String = ""
@@ -107,21 +113,69 @@ class LiveNavigationViewModel(
         }
     }
 
+    fun setSharingActive(enabled: Boolean) {
+        isSharingEnabled = enabled
+        val tripId = _uiState.value.tripId
+        if (!enabled && tripId > 0) {
+            viewModelScope.launch { repository.stopSharing(tripId) }
+        } else if (enabled && tripId > 0 && latestGpsData.isGpsActive && latestGpsData.latitude != 0.0) {
+            pushLocationIfNeeded(tripId, latestGpsData, force = true)
+        }
+    }
+
+    private fun pushLocationIfNeeded(tripId: Int, gps: RiderGpsData, force: Boolean = false) {
+        if (!isSharingEnabled || tripId <= 0) return
+        if (!gps.isGpsActive || gps.latitude == 0.0 && gps.longitude == 0.0) return
+        if (gps.latitude.isNaN() || gps.longitude.isNaN()) return
+        val now = System.currentTimeMillis()
+        val movedMeters = if (lastPushedLat != 0.0) {
+            RouteConvergenceEngine.haversineMeters(lastPushedLat, lastPushedLng, gps.latitude, gps.longitude)
+        } else 999.0
+        if (!force && movedMeters < 6.0 && (now - lastPushTimeMs) < 1500L) return
+
+        lastPushTimeMs = now
+        lastPushedLat = gps.latitude
+        lastPushedLng = gps.longitude
+        viewModelScope.launch {
+            repository.updateLocation(
+                tripId = tripId,
+                latitude = gps.latitude,
+                longitude = gps.longitude,
+                speed = gps.speedKmh,
+                bearing = gps.bearing,
+                accuracy = gps.accuracy,
+                isSharing = true,
+                timestamp = gps.timestamp
+            )
+        }
+    }
+
     private fun startPolling(tripId: Int) {
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch {
             while (isActive) {
-                // Also push our latest GPS if available so both riders stay fresh
-                if (latestGpsData.isGpsActive && latestGpsData.latitude != 0.0) {
-                    repository.updateLocation(
+                // Push our latest GPS using authenticated user token when sharing is enabled
+                if (isSharingEnabled && latestGpsData.isGpsActive && latestGpsData.latitude != 0.0) {
+                    val pushRes = repository.updateLocation(
                         tripId = tripId,
                         latitude = latestGpsData.latitude,
                         longitude = latestGpsData.longitude,
                         speed = latestGpsData.speedKmh,
                         bearing = latestGpsData.bearing,
                         accuracy = latestGpsData.accuracy,
-                        isSharing = true
+                        isSharing = true,
+                        timestamp = latestGpsData.timestamp
                     )
+                    pushRes.onFailure { err ->
+                        if (err is com.example.routemate.data.repository.AuthExpiredException) {
+                            _uiState.update {
+                                it.copy(
+                                    isAuthError = true,
+                                    syncErrorMessage = err.message
+                                )
+                            }
+                        }
+                    }
                 }
 
                 repository.getLiveRiderLocations(tripId).onSuccess { data ->
@@ -132,8 +186,12 @@ class LiveNavigationViewModel(
                     val rawRemotePhase = TripPhase.fromString(data.tripPhase)
                     val prevPhase = _uiState.value.tripPhase
 
-                    latestRemoteRiders = data.riders
-                    Log.d("LiveNavVM", "Polled trip=$tripId riders=${data.riders.size} connected=${data.connectedRiderCount} phase=$rawRemotePhase")
+                    latestRemoteRiders = data.riders.filter {
+                        it.updatedSecondsAgo <= STALE_REMOVE_SECONDS &&
+                            !(it.latitude == 0.0 && it.longitude == 0.0) &&
+                            !it.latitude.isNaN() && !it.longitude.isNaN()
+                    }
+                    Log.d("LiveNavVM", "Polled trip=$tripId riders=${latestRemoteRiders.size} connected=${data.connectedRiderCount} phase=$rawRemotePhase")
 
                     val effectivePhase = if (_uiState.value.entryMode == NavigationEntryMode.DIRECT_TRIP) {
                         TripPhase.TO_DESTINATION
@@ -153,8 +211,11 @@ class LiveNavigationViewModel(
                     _uiState.update { state ->
                         state.copy(
                             creatorId = if (data.creatorId > 0) data.creatorId else state.creatorId,
-                            connectedRiderCount = maxOf(data.connectedRiderCount, data.riders.size),
+                            connectedRiderCount = maxOf(data.connectedRiderCount, latestRemoteRiders.size),
                             tripPhase = effectivePhase,
+                            isSyncOffline = false,
+                            isAuthError = false,
+                            syncErrorMessage = null,
                             lastPollTimestamp = System.currentTimeMillis(),
                             meetingPointState = state.meetingPointState.copy(
                                 meetingPoint = remoteMp ?: state.meetingPointState.meetingPoint
@@ -184,6 +245,22 @@ class LiveNavigationViewModel(
                     }
                 }.onFailure { err ->
                     Log.e("LiveNavVM", "Poll error for trip=$tripId: ${err.message}")
+                    if (err is com.example.routemate.data.repository.AuthExpiredException) {
+                        _uiState.update {
+                            it.copy(
+                                isAuthError = true,
+                                isSyncOffline = false,
+                                syncErrorMessage = err.message
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isSyncOffline = true,
+                                syncErrorMessage = "Network disconnected — retrying live GPS sync..."
+                            )
+                        }
+                    }
                 }
                 delay(POLL_INTERVAL_MS)
             }
@@ -252,8 +329,13 @@ class LiveNavigationViewModel(
     }
 
     fun onGpsUpdated(gpsData: RiderGpsData) {
+        if (gpsData.isGpsActive && gpsData.timestamp < lastLocalGpsTimestamp) return
+        if (gpsData.isGpsActive && !gpsData.latitude.isNaN() && !gpsData.longitude.isNaN()) {
+            lastLocalGpsTimestamp = gpsData.timestamp
+        }
         latestGpsData = gpsData
         recalculateRiderProgress()
+        pushLocationIfNeeded(_uiState.value.tripId, gpsData, force = false)
     }
 
     fun onMapLongPressed(lat: Double, lng: Double) {
@@ -582,7 +664,9 @@ class LiveNavigationViewModel(
 
                 val p1Routes = ridersToRoute.mapIndexed { idx, r ->
                     async {
-                        val res = DynamicRoutingEngine.fetchOsrmRoadRoute(listOf(CoordinatesDto(r.lat, r.lng), mpCoord))
+                        val riderStartLat = if (r.lat != 0.0 && !r.lat.isNaN()) r.lat else start.lat
+                        val riderStartLng = if (r.lng != 0.0 && !r.lng.isNaN()) r.lng else start.lon
+                        val res = DynamicRoutingEngine.fetchOsrmRoadRoute(listOf(CoordinatesDto(riderStartLat, riderStartLng), mpCoord))
                         res.getOrNull()?.let { route ->
                             r.isCurrentUser to RiderPhase1Route(
                                 riderId = r.riderId,
@@ -661,9 +745,9 @@ class LiveNavigationViewModel(
             )
         }
 
-        // 2. Remote connected riders (> 30s without update = OFFLINE)
+        // 2. Remote connected riders (> 30s without update = OFFLINE; > 300s pruned)
         latestRemoteRiders
-            .filter { it.userId != state.currentUserId }
+            .filter { it.userId != state.currentUserId && it.updatedSecondsAgo <= STALE_REMOVE_SECONDS }
             .forEach { r ->
                 val distMeters = if (mp != null) RouteConvergenceEngine.haversineMeters(r.latitude, r.longitude, mp.lat, mp.lng) else 0.0
                 val effSpeed = maxOf(r.speed, 35f)

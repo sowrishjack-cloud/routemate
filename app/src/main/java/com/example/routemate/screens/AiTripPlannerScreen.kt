@@ -95,26 +95,34 @@ fun AiTripPlannerScreen(
 
     val applyLocationAndRoute: (Double, Double) -> Unit = { lat, lng ->
         scope.launch(Dispatchers.IO) {
+            var placeName: String? = null
             try {
                 val geocoder = Geocoder(context, Locale.getDefault())
                 @Suppress("DEPRECATION")
                 val addresses = geocoder.getFromLocation(lat, lng, 1)
                 val addr = addresses?.firstOrNull()
-                val placeName = addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea ?: String.format(Locale.US, "%.4f, %.4f", lat, lng)
-                withContext(Dispatchers.Main) {
+                val candidate = addr?.locality ?: addr?.subLocality ?: addr?.subAdminArea ?: addr?.adminArea
+                if (!candidate.isNullOrBlank() && !com.example.routemate.utils.LocationDisplayFormatter.isCoordinateOrIdString(candidate)) {
+                    placeName = candidate
+                }
+            } catch (_: Exception) {}
+
+            if (placeName == null) {
+                val resolved = DynamicRoutingEngine.reverseGeocode(lat, lng, "")
+                if (resolved.isNotBlank() && !com.example.routemate.utils.LocationDisplayFormatter.isCoordinateOrIdString(resolved)) {
+                    placeName = resolved
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                startCoords = CoordinatesDto(lat, lng)
+                if (!placeName.isNullOrBlank()) {
                     viewModel.updateStartLocation(placeName)
-                    startCoords = CoordinatesDto(lat, lng)
                     routeCalculationError = null
-                    isDetectingGps = false
+                } else {
+                    routeCalculationError = "GPS fixed, but city lookup unavailable. Enter starting city manually."
                 }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    val fallback = String.format(Locale.US, "%.4f, %.4f", lat, lng)
-                    viewModel.updateStartLocation(fallback)
-                    startCoords = CoordinatesDto(lat, lng)
-                    routeCalculationError = null
-                    isDetectingGps = false
-                }
+                isDetectingGps = false
             }
         }
     }

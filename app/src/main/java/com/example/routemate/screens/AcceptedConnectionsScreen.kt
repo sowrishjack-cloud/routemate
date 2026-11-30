@@ -330,7 +330,7 @@ fun AcceptedConnectionsScreen(
                             onViewProfile = { selectedProfileConnection = conn },
                             onViewSharedTrip = {
                                 onStartFullNavigation(
-                                    conn.team_id ?: 1,
+                                    conn.team_id ?: conn.trip_id ?: 1,
                                     (conn.start_location ?: "Chennai").ifBlank { "Chennai" },
                                     (conn.destination ?: "Pondicherry").ifBlank { "Pondicherry" },
                                     "",
@@ -342,7 +342,7 @@ fun AcceptedConnectionsScreen(
                             },
                             onViewMeetingPoint = {
                                 onStartFullNavigation(
-                                    conn.team_id ?: 1,
+                                    conn.team_id ?: conn.trip_id ?: 1,
                                     (conn.start_location ?: "Chennai").ifBlank { "Chennai" },
                                     (conn.destination ?: "Pondicherry").ifBlank { "Pondicherry" },
                                     (conn.meeting_point ?: "").ifBlank { "" },
@@ -373,14 +373,18 @@ fun AcceptedConnectionsScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Rider ID: #${conn.partner_id}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color.Gray)
                     Text("Motorcycle: ${conn.motorcycle_brand_model} (${conn.motorcycle_cc} CC)", fontSize = 13.sp)
                     Text("Experience: ${conn.riding_experience}", fontSize = 13.sp)
                     if (conn.partner_email.isNotBlank()) Text("Email: ${conn.partner_email}", fontSize = 13.sp)
                     if (conn.partner_phone.isNotBlank()) Text("Phone: ${conn.partner_phone}", fontSize = 13.sp)
                     if (conn.riding_styles.isNotBlank()) Text("Riding Style: ${conn.riding_styles}", fontSize = 13.sp)
                     Text("Rating: ⭐ ${conn.rating} (${conn.review_count} verified reviews)", fontSize = 13.sp)
-                    if (conn.partner_city.isNotBlank()) Text("City: ${conn.partner_city}", fontSize = 13.sp)
+                    if (conn.partner_city.isNotBlank()) {
+                        Text(
+                            "City: ${com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(conn.partner_city, "Location unavailable")}",
+                            fontSize = 13.sp
+                        )
+                    }
                     if (conn.partner_bio.isNotBlank()) Text("Bio: \"${conn.partner_bio}\"", fontSize = 12.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                     Text("Riding Status: ${conn.riding_status}", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
@@ -404,14 +408,16 @@ fun AcceptedConnectionsScreen(
                 }
             },
             text = {
+                val cleanRoute = com.example.routemate.utils.LocationDisplayFormatter.formatRoute(conn.start_location, conn.destination, conn.route)
+                val cleanMp = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(conn.meeting_point, "Meeting point pending")
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Team: ${conn.team_name ?: "RouteMate Riding Group"}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (isDark) DarkTextPrimary else DeepNavy)
-                    Text("Route: ${conn.start_location} → ${conn.destination}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = if (isDark) Cyan else OceanBlue)
+                    Text("Route: $cleanRoute", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = if (isDark) Cyan else OceanBlue)
                     Text("Travel Date: ${conn.travel_date}", fontSize = 13.sp)
                     Text("Total Trip Budget: ₹${conn.budget}", fontSize = 13.sp)
                     Text("Distance: ${conn.distance ?: "150 km"} • Duration: ${conn.duration ?: "Weekend Tour"}", fontSize = 13.sp)
                     Text("Active Members: ${conn.members_count ?: 2} riders", fontSize = 13.sp)
-                    Text("Meeting Point: ${conn.meeting_point ?: "${conn.start_location} Highway Point"}", fontSize = 13.sp)
+                    Text("Meeting Point: $cleanMp", fontSize = 13.sp)
                     Text("Status: Confirmed Active Partners", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             },
@@ -439,7 +445,25 @@ fun AcceptedConnectionsScreen(
     // MEETING POINT DIALOG
     if (selectedMeetingPointConnection != null) {
         val conn = selectedMeetingPointConnection!!
-        val currentPoint = conn.meeting_point?.ifBlank { null } ?: "Designated Highway Point (${conn.start_location} Toll Plaza)"
+        val cleanStart = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(conn.start_location, "Starting location unavailable")
+        val cleanDest = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(conn.destination, "Destination unavailable")
+        val initialPoint = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(
+            conn.meeting_point,
+            "Meeting point near $cleanStart"
+        )
+        val mpLat = conn.meeting_point_lat
+        val mpLng = conn.meeting_point_lng
+        val resolvedPoint by produceState(initialValue = initialPoint, key1 = conn.meeting_point, key2 = mpLat, key3 = mpLng) {
+            if ((conn.meeting_point.isNullOrBlank() || com.example.routemate.utils.LocationDisplayFormatter.isCoordinateOrIdString(conn.meeting_point))
+                && mpLat != null && mpLng != null
+            ) {
+                value = com.example.routemate.data.remote.DynamicRoutingEngine.reverseGeocode(
+                    mpLat,
+                    mpLng,
+                    initialPoint
+                )
+            }
+        }
         AlertDialog(
             onDismissRequest = { 
                 selectedMeetingPointConnection = null 
@@ -454,7 +478,7 @@ fun AcceptedConnectionsScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Route: ${conn.start_location} → ${conn.destination}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Route: $cleanStart → $cleanDest", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     
                     if (isEditingMeetingPoint) {
                         OutlinedTextField(
@@ -501,15 +525,15 @@ fun AcceptedConnectionsScreen(
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Meeting Location:", fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.SemiBold)
-                                Text(currentPoint, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (isDark) Cyan else OceanBlue)
+                                Text(resolvedPoint, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (isDark) Cyan else OceanBlue)
                                 if (conn.meeting_point_lat != null && conn.meeting_point_lng != null) {
-                                    Text("GPS: ${conn.meeting_point_lat}, ${conn.meeting_point_lng}", fontSize = 11.sp, color = Color.Gray)
+                                    Text("Map pin confirmed for live navigation", fontSize = 11.sp, color = Color.Gray)
                                 }
                             }
                         }
                         
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Destination: ${conn.destination}", fontSize = 12.sp, color = if (isDark) DarkTextSecondary else Color.DarkGray)
+                            Text("Destination: $cleanDest", fontSize = 12.sp, color = if (isDark) DarkTextSecondary else Color.DarkGray)
                             TextButton(onClick = {
                                 editedMeetingPointText = conn.meeting_point ?: ""
                                 isEditingMeetingPoint = true
@@ -851,11 +875,19 @@ private fun AcceptedConnectionCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val cleanRouteText = com.example.routemate.utils.LocationDisplayFormatter.formatRoute(
+                            connection.start_location,
+                            connection.destination,
+                            connection.route
+                        )
                         Text(
-                            text = connection.route.ifBlank { "${connection.start_location} → ${connection.destination}" },
+                            text = cleanRouteText,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
-                            color = if (isDark) DarkTextPrimary else DeepNavy
+                            color = if (isDark) DarkTextPrimary else DeepNavy,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         if (connection.budget > 0) {
                             Text(
@@ -890,8 +922,12 @@ private fun AcceptedConnectionCard(
                         }
 
                         if (!connection.meeting_point.isNullOrBlank()) {
+                            val cleanMeeting = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(
+                                connection.meeting_point,
+                                "Meeting point"
+                            )
                             Text(
-                                text = "🚩 ${connection.meeting_point}",
+                                text = "🚩 $cleanMeeting",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isDark) Cyan else OceanBlue,

@@ -5,6 +5,7 @@ import com.example.routemate.data.remote.JoinResponseDto
 import com.example.routemate.data.remote.NetworkStateHolder
 import com.example.routemate.data.remote.RetrofitClient
 import com.example.routemate.data.remote.TeamDto
+import com.example.routemate.data.remote.TeamMembersResponseDto
 import com.example.routemate.models.Team
 
 class TeamRepository {
@@ -19,7 +20,15 @@ class TeamRepository {
                 Result.failure(Exception(response.message ?: "Failed to create team"))
             }
         } catch (e: Exception) {
-            Result.failure(Exception(e.localizedMessage ?: "Could not create team on server", e))
+            val parsedMsg = if (e is retrofit2.HttpException) {
+                try {
+                    val errJson = e.response()?.errorBody()?.string()
+                    if (!errJson.isNullOrBlank()) {
+                        org.json.JSONObject(errJson).optString("message", "").takeIf { it.isNotBlank() }
+                    } else null
+                } catch (_: Throwable) { null }
+            } else null
+            Result.failure(Exception(parsedMsg ?: e.localizedMessage ?: "Could not create team on server", e))
         }
     }
 
@@ -45,7 +54,10 @@ class TeamRepository {
                         duration = dto.safeDuration,
                         meetingPoint = dto.safeMeetingPoint,
                         leaderIsVerified = dto.leaderIsVerified,
-                        leaderId = dto.leaderId ?: 0
+                        leaderId = dto.leaderId ?: 0,
+                        isMember = dto.isMember,
+                        isRequested = dto.isRequested,
+                        membershipStatus = dto.membershipStatus ?: "none"
                     )
                 }
                 NetworkStateHolder.markOnline()
@@ -81,6 +93,20 @@ class TeamRepository {
                 } catch (_: Throwable) { null }
             } else null
             Result.failure(Exception(parsedMsg ?: e.localizedMessage ?: "Server unreachable: Could not join team", e))
+        }
+    }
+
+    suspend fun getTeamMembers(teamId: String): Result<TeamMembersResponseDto> {
+        return try {
+            val apiService = RetrofitClient.getApiService()
+            val response = apiService.getTeamMembers(teamId)
+            if (response.isSuccess && response.data != null) {
+                Result.success(response.data)
+            } else {
+                Result.failure(Exception(response.message ?: "Failed to load team members"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(e.localizedMessage ?: "Failed to load team members", e))
         }
     }
 }

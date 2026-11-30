@@ -14,6 +14,9 @@ import kotlinx.coroutines.launch
 data class BudgetUiState(
     val summary: BudgetSummaryDto? = null,
     val expenses: List<TeamExpenseDto> = emptyList(),
+    val anomalies: List<ExpenseAnomalyDto> = emptyList(),
+    val predictedCost: TripCostPredictionDto? = null,
+    val lastCreatedAnomalyWarning: ExpenseAnomalyDto? = null,
     val isLoading: Boolean = false,
     val isActionLoading: Boolean = false,
     val errorMessage: String? = null,
@@ -45,7 +48,8 @@ class BudgetViewModel(
             val expensesResult = expensesDeferred.await()
 
             val fetchedSummary = summaryResult.getOrNull()
-            val fetchedExpenses = expensesResult.getOrNull()?.expenses ?: emptyList()
+            val expensesResp = expensesResult.getOrNull()
+            val fetchedExpenses = expensesResp?.expenses ?: emptyList()
 
             val resolvedSummary = fetchedSummary ?: if (fallbackBudget > 0 || teamName.isNotBlank()) {
                 val budgetVal = if (fallbackBudget > 0) fallbackBudget.toDouble() else 5000.0
@@ -67,6 +71,8 @@ class BudgetViewModel(
                     it.copy(
                         summary = resolvedSummary ?: it.summary,
                         expenses = if (expensesResult.isSuccess) fetchedExpenses else it.expenses,
+                        anomalies = if (expensesResult.isSuccess) (expensesResp?.anomalies ?: emptyList()) else it.anomalies,
+                        predictedCost = expensesResp?.predictedCost ?: it.predictedCost,
                         isLoading = false,
                         errorMessage = null
                     )
@@ -112,10 +118,12 @@ class BudgetViewModel(
             val result = repository.createExpense(teamId, request)
             result.fold(
                 onSuccess = { created ->
+                    val anomSuffix = created.anomalyWarning?.let { " ⚠️ Notice: ${it.explanation}" } ?: ""
                     _uiState.update {
                         it.copy(
                             isActionLoading = false,
-                            actionSuccess = "Expense of ₹${String.format("%.2f", created.amount)} added successfully!"
+                            lastCreatedAnomalyWarning = created.anomalyWarning,
+                            actionSuccess = "Expense of ₹${String.format("%.2f", created.amount)} added successfully!$anomSuffix"
                         )
                     }
                     loadData(teamId, showLoader = false)

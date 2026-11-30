@@ -233,7 +233,7 @@ fun SignUpScreen(
                         value = fullName,
                         onValueChange = { fullName = it; errorMessage = null },
                         label = { Text("Full Name") },
-                        placeholder = { Text("Arjun Kumar") },
+                        placeholder = { Text("Enter your full name") },
                         leadingIcon = {
                             Icon(Icons.Default.Person, contentDescription = null, tint = if (isDark) Cyan else OceanBlue)
                         },
@@ -367,7 +367,7 @@ fun SignUpScreen(
                                             password = password.trim(),
                                             fullName = fullName.trim(),
                                             phone = phone.trim(),
-                                            city = "Chennai"
+                                            city = null
                                         )
                                         isLoading = false
                                         result.fold(

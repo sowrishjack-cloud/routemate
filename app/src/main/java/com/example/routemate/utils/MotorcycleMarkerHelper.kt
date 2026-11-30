@@ -2,6 +2,7 @@ package com.example.routemate.utils
 
 import android.content.Context
 import android.graphics.*
+import android.util.LruCache
 import org.maplibre.android.annotations.Icon
 import org.maplibre.android.annotations.IconFactory
 
@@ -14,7 +15,94 @@ enum class RiderMarkerType {
 
 object MotorcycleMarkerHelper {
 
-    private val iconCache = mutableMapOf<String, Icon>()
+    private val iconCache = LruCache<String, Icon>(64)
+    private val bitmapCache = LruCache<String, Bitmap>(64)
+
+    fun normalizeBearing5(bearing: Float): Int {
+        val norm = ((bearing % 360f) + 360f) % 360f
+        return ((norm / 5f).toInt() * 5) % 360
+    }
+
+    fun getMotorcycleBitmap(
+        name: String,
+        speedKmh: Float,
+        bearing: Float,
+        isOnline: Boolean,
+        type: RiderMarkerType = RiderMarkerType.CURRENT_USER
+    ): Bitmap {
+        val roundedBearing = normalizeBearing5(bearing).toFloat()
+        val speedInt = speedKmh.toInt().coerceAtLeast(0)
+        val cleanName = if (name.length > 10) name.take(9) + "…" else name
+        val cacheKey = "bmp_${cleanName}_${speedInt}_${roundedBearing}_${isOnline}_$type"
+
+        bitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
+
+        val bitmap = render3DMotorcycleMarker(
+            name = cleanName,
+            speedKmh = speedInt.toFloat(),
+            bearing = roundedBearing,
+            isOnline = isOnline,
+            type = type
+        )
+        bitmapCache.put(cacheKey, bitmap)
+        return bitmap
+    }
+
+    fun getStartMarkerBitmap(title: String): Bitmap {
+        val cacheKey = "bmp_start_$title"
+        bitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
+        val bmp = renderLocationPin(
+            pinColor = Color.parseColor("#10B981"),
+            label = "START",
+            subLabel = title
+        )
+        bitmapCache.put(cacheKey, bmp)
+        return bmp
+    }
+
+    fun getDestinationMarkerBitmap(title: String): Bitmap {
+        val cacheKey = "bmp_dest_$title"
+        bitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
+        val bmp = renderLocationPin(
+            pinColor = Color.parseColor("#EF4444"),
+            label = "DEST",
+            subLabel = title
+        )
+        bitmapCache.put(cacheKey, bmp)
+        return bmp
+    }
+
+    fun getCompactMeetingPointBitmap(isConfirmed: Boolean): Bitmap {
+        val cacheKey = "bmp_compact_mp_$isConfirmed"
+        bitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
+        val size = 84
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = size / 2f
+        val fill = if (isConfirmed) Color.parseColor("#10B981") else Color.parseColor("#F59E0B")
+
+        canvas.drawCircle(cx, 32f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        canvas.drawCircle(cx, 32f, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill })
+
+        val pointer = Path().apply {
+            moveTo(cx - 10f, 46f)
+            lineTo(cx + 10f, 46f)
+            lineTo(cx, 72f)
+            close()
+        }
+        canvas.drawPath(pointer, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill })
+
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 18f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("M", cx, 38f, textPaint)
+
+        bitmapCache.put(cacheKey, bitmap)
+        return bitmap
+    }
 
     fun getMotorcycleIcon(
         context: Context,
@@ -24,58 +112,49 @@ object MotorcycleMarkerHelper {
         isOnline: Boolean,
         type: RiderMarkerType = RiderMarkerType.CURRENT_USER
     ): Icon {
-        // Quantize bearing to 5-degree increments to allow high-performance cache reuse
-        val roundedBearing = ((bearing / 5f).toInt() * 5).toFloat()
-        val speedInt = speedKmh.toInt()
+        val roundedBearing = normalizeBearing5(bearing).toFloat()
+        val speedInt = speedKmh.toInt().coerceAtLeast(0)
         val cleanName = if (name.length > 10) name.take(9) + "…" else name
         val cacheKey = "${cleanName}_${speedInt}_${roundedBearing}_${isOnline}_$type"
 
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
-        val bitmap = render3DMotorcycleMarker(
+        val bitmap = getMotorcycleBitmap(
             name = cleanName,
-            speedKmh = speedKmh,
+            speedKmh = speedInt.toFloat(),
             bearing = roundedBearing,
             isOnline = isOnline,
             type = type
         )
 
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 
     fun getStartMarkerIcon(context: Context, title: String): Icon {
         val cacheKey = "start_marker_$title"
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
-        val bitmap = renderLocationPin(
-            pinColor = Color.parseColor("#10B981"),
-            label = "START",
-            subLabel = title
-        )
+        val bitmap = getStartMarkerBitmap(title)
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 
     fun getDestinationMarkerIcon(context: Context, title: String): Icon {
         val cacheKey = "dest_marker_$title"
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
-        val bitmap = renderLocationPin(
-            pinColor = Color.parseColor("#EF4444"),
-            label = "DEST",
-            subLabel = title
-        )
+        val bitmap = getDestinationMarkerBitmap(title)
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 
     fun getWaypointMarkerIcon(context: Context, title: String): Icon {
         val cacheKey = "waypoint_marker_$title"
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
         val bitmap = renderLocationPin(
             pinColor = Color.parseColor("#F59E0B"),
@@ -83,13 +162,13 @@ object MotorcycleMarkerHelper {
             subLabel = title
         )
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 
     fun getMeetingPointMarkerIcon(context: Context, title: String): Icon {
         val cacheKey = "meeting_marker_$title"
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
         val bitmap = renderLocationPin(
             pinColor = Color.parseColor("#8B5CF6"),
@@ -97,7 +176,7 @@ object MotorcycleMarkerHelper {
             subLabel = title
         )
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 
@@ -108,7 +187,7 @@ object MotorcycleMarkerHelper {
     ): Icon {
         val cleanLabel = if (label.length > 22) label.take(21) + "…" else label
         val cacheKey = "mp_status_${cleanLabel}_$isConfirmed"
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
         val width = 260
         val height = 104
@@ -158,7 +237,7 @@ object MotorcycleMarkerHelper {
         canvas.drawText(cleanLabel, centerX, 60f, labelPaint)
 
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 
@@ -174,7 +253,7 @@ object MotorcycleMarkerHelper {
         status: JoiningStatus
     ): Icon {
         val cacheKey = "join_marker_${placeName}_${userDistKm.toInt()}_${partnerDistKm.toInt()}_$status"
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
         val bitmap = renderDynamicJoiningPin(
             placeName = placeName,
@@ -187,7 +266,7 @@ object MotorcycleMarkerHelper {
             status = status
         )
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 
@@ -535,35 +614,11 @@ object MotorcycleMarkerHelper {
      */
     fun getCompactMeetingPointPin(context: Context, isConfirmed: Boolean): Icon {
         val cacheKey = "compact_mp_pin_$isConfirmed"
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
-        val size = 84
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val cx = size / 2f
-        val fill = if (isConfirmed) Color.parseColor("#10B981") else Color.parseColor("#F59E0B")
-
-        canvas.drawCircle(cx, 32f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        canvas.drawCircle(cx, 32f, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill })
-
-        val pointer = Path().apply {
-            moveTo(cx - 10f, 46f)
-            lineTo(cx + 10f, 46f)
-            lineTo(cx, 72f)
-            close()
-        }
-        canvas.drawPath(pointer, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill })
-
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 18f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("M", cx, 38f, textPaint)
-
+        val bitmap = getCompactMeetingPointBitmap(isConfirmed)
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 
@@ -580,7 +635,7 @@ object MotorcycleMarkerHelper {
         val cleanName = if (shortName.length > 8) shortName.take(7) + "…" else shortName
         val roundedBearing = ((bearing / 10f).toInt() * 10).toFloat()
         val cacheKey = "compact_rider_${cleanName}_${roundedBearing}_${isOnline}_$type"
-        iconCache[cacheKey]?.let { return it }
+        iconCache.get(cacheKey)?.let { return it }
 
         val width = 110
         val height = 96
@@ -629,7 +684,7 @@ object MotorcycleMarkerHelper {
         canvas.drawText(if (isOnline) cleanName else "$cleanName (Off)", cx, 77f, namePaint)
 
         val icon = IconFactory.getInstance(context).fromBitmap(bitmap)
-        iconCache[cacheKey] = icon
+        iconCache.put(cacheKey, icon)
         return icon
     }
 }

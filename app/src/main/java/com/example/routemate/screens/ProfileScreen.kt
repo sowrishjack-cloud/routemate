@@ -68,7 +68,8 @@ fun ProfileScreen(
     onOpenVerification: () -> Unit = {},
     onOpenReviews: (userId: Int, userName: String) -> Unit = { _, _ -> },
     onOpenEmergencySos: () -> Unit = {},
-    onOpenEmergencyHistory: () -> Unit = {}
+    onOpenEmergencyHistory: () -> Unit = {},
+    onCompleteProfileClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val sessionManager = remember { SessionManager.getInstance(context) }
@@ -87,6 +88,7 @@ fun ProfileScreen(
     var editingContact by remember { mutableStateOf<com.example.routemate.data.remote.EmergencyContactDto?>(null) }
 
     LaunchedEffect(Unit) {
+        viewModel.loadProfileFromBackend()
         verificationViewModel.loadStatus(showLoader = false)
         emergencyViewModel.loadContacts()
         if (currentUserId > 0) {
@@ -99,6 +101,14 @@ fun ProfileScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.onPhotoSelected(context, uri)
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            viewModel.onCameraBitmapCaptured(bitmap)
         }
     }
 
@@ -159,6 +169,47 @@ fun ProfileScreen(
             trackColor = if (isDark) DarkSurfaceVariant else IceBlue
         )
 
+        if (!state.isLoading && !state.profileCompleted) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Complete your rider profile to access this feature.",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Required to appear in Rider Matching, create/join teams, or send ride requests.",
+                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                            fontSize = 11.sp
+                        )
+                    }
+                    Button(
+                        onClick = onCompleteProfileClick,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Finish", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         // Photo Header & Avatar Card
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -204,12 +255,20 @@ fun ProfileScreen(
                                 contentScale = ContentScale.Crop
                             )
                         } else {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_avatar_1),
-                                contentDescription = "Default Avatar",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    Icons.Default.Person,
+                                    contentDescription = "No Profile Photo",
+                                    tint = OceanBlue,
+                                    modifier = Modifier.size(42.dp)
+                                )
+                                Text(
+                                    "Add Photo",
+                                    fontSize = 10.sp,
+                                    color = OceanBlue,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
 
                         if (state.isUploadingPhoto) {
@@ -252,7 +311,7 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        state.fullName.ifBlank { "Solo Rider" },
+                        state.fullName.ifBlank { "New Rider" },
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = DeepNavy
@@ -267,12 +326,58 @@ fun ProfileScreen(
                     }
                 }
 
+                val headerSubtitle = listOfNotNull(
+                    state.combinedMotorcycleDisplay.takeIf { it.isNotBlank() },
+                    state.cityState.takeIf { it.isNotBlank() }
+                ).joinToString(" • ").ifBlank { "Motorcycle & city not added yet" }
+
                 Text(
-                    "${state.motorcycleBrandModel} • ${state.cityState}",
+                    headerSubtitle,
                     fontSize = 13.sp,
                     color = OceanBlue,
                     fontWeight = FontWeight.Medium
                 )
+
+                if (state.isEditing) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !state.isUploadingPhoto,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Gallery", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = { cameraLauncher.launch(null) },
+                            enabled = !state.isUploadingPhoto,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Camera", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                state.fieldErrors[ProfileViewModel.FIELD_AVATAR_URL]?.let { err ->
+                    Text(
+                        text = err,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
 
                 // Rider Ratings summary pill
                 Surface(
@@ -361,6 +466,83 @@ fun ProfileScreen(
                             Text("Preview", color = DeepNavy, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                }
+            }
+        }
+
+        // AI Riding Behaviour Score Card (Telemetry analytics only — never triggers SOS/alerts)
+        val aiBehaviourViewModel: com.example.routemate.viewmodel.AiIntelligenceViewModel = viewModel()
+        val aiState by aiBehaviourViewModel.uiState.collectAsState()
+        LaunchedEffect(currentUserId) {
+            if (currentUserId > 0) {
+                aiBehaviourViewModel.analyzeBehaviourScore()
+            }
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = if (isDark) DarkSurface else Color.White),
+            border = BorderStroke(1.dp, if (isDark) DarkBorder else Color(0xFFE3ECF7)),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Speed, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(18.dp))
+                        Text(
+                            "Riding Behaviour Score",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = DeepNavy,
+                            maxLines = 1
+                        )
+                    }
+                    val bData = aiState.behaviourData
+                    Surface(
+                        color = if (bData?.reliableData == true) AccentGreen.copy(alpha = 0.14f) else OceanBlue.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = if (bData?.reliableData == true && bData.overallScore != null) "${bData.overallScore}/100" else "Needs Data",
+                            color = if (bData?.reliableData == true) AccentGreen else OceanBlue,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                val b = aiState.behaviourData
+                if (b != null && b.reliableData && b.overallScore != null) {
+                    Text(
+                        "Smoothness: ${b.smoothnessScore ?: "--"} (${b.smoothnessLabel}) • Speed Discipline: ${b.speedDisciplineScore ?: "--"} (${b.speedDisciplineLabel})",
+                        fontSize = 12.sp,
+                        color = if (isDark) DarkTextSecondary else Color.DarkGray
+                    )
+                    if (b.history.isNotEmpty()) {
+                        Text(
+                            "History: ${b.history.take(3).joinToString(" → ") { "${it.overallScore}/100" }}",
+                            fontSize = 11.sp,
+                            color = OceanBlue
+                        )
+                    }
+                } else {
+                    Text(
+                        b?.notes ?: "Smoothness and speed discipline scores update from real ride GPS logs.",
+                        fontSize = 12.sp,
+                        color = if (isDark) DarkTextSecondary else Color.Gray
+                    )
                 }
             }
         }
@@ -649,31 +831,90 @@ fun ProfileScreen(
 
         // Section 1: Personal Information Card
         SectionCard(title = "Personal Information") {
-            ProfileField("Full Name", state.fullName, state.isEditing) { viewModel.updateFullName(it) }
-            ProfileField("Email Address", state.email, state.isEditing, keyboardType = KeyboardType.Email) { viewModel.updateEmail(it) }
-            ProfileField("Phone Number (Optional)", state.phoneNumber, state.isEditing, keyboardType = KeyboardType.Phone) { viewModel.updatePhoneNumber(it) }
-            ProfileField("Age", state.age, state.isEditing, keyboardType = KeyboardType.Number) { viewModel.updateAge(it) }
-            ProfileField("City & State", state.cityState, state.isEditing) { viewModel.updateCityState(it) }
-            ProfileField("Bio / Riding Pitch", state.bio, state.isEditing, singleLine = false) { viewModel.updateBio(it) }
+            ProfileField(
+                label = "Full Name *",
+                value = state.fullName,
+                isEditing = state.isEditing,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_FULL_NAME]
+            ) { viewModel.updateFullName(it) }
+            ProfileField(
+                label = "Email Address *",
+                value = state.email,
+                isEditing = state.isEditing,
+                keyboardType = KeyboardType.Email,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_EMAIL]
+            ) { viewModel.updateEmail(it) }
+            ProfileField(
+                label = "Phone Number *",
+                value = state.phoneNumber,
+                isEditing = state.isEditing,
+                keyboardType = KeyboardType.Phone,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_PHONE_NUMBER]
+            ) { viewModel.updatePhoneNumber(it) }
+            ProfileField(
+                label = "City & State *",
+                value = state.cityState,
+                isEditing = state.isEditing,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_CITY_STATE]
+            ) { viewModel.updateCityState(it) }
+            ProfileField("Age (Optional)", state.age, state.isEditing, keyboardType = KeyboardType.Number) { viewModel.updateAge(it) }
+            ProfileField("Bio / Riding Pitch (Optional)", state.bio, state.isEditing, singleLine = false) { viewModel.updateBio(it) }
         }
 
-        // Section 2: Riding Information Card
-        SectionCard(title = "Riding Information") {
-            Text("Riding Experience Level", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DeepNavy)
-            
+        // Section 2: Motorcycle Information Card
+        SectionCard(title = "Motorcycle Information") {
+            ProfileField(
+                label = "Motorcycle Brand *",
+                value = state.motorcycleBrand,
+                isEditing = state.isEditing,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_MOTORCYCLE_BRAND]
+            ) { viewModel.updateMotorcycleBrand(it) }
+            ProfileField(
+                label = "Motorcycle Model *",
+                value = state.motorcycleModel,
+                isEditing = state.isEditing,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_MOTORCYCLE_MODEL]
+            ) { viewModel.updateMotorcycleModel(it) }
+            ProfileField(
+                label = "Engine Capacity (CC) *",
+                value = state.motorcycleCc,
+                isEditing = state.isEditing,
+                keyboardType = KeyboardType.Number,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_MOTORCYCLE_CC]
+            ) { viewModel.updateMotorcycleCc(it) }
+            ProfileField(
+                label = "Motorcycle Registration Number *",
+                value = state.motorcycleRegistrationNumber,
+                isEditing = state.isEditing,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_MOTORCYCLE_REG]
+            ) { viewModel.updateMotorcycleRegistrationNumber(it) }
+        }
+
+        // Section 3: Riding Experience Card
+        SectionCard(title = "Riding Experience") {
+            Text("Riding Experience Level *", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DeepNavy)
+
             // Experience level: 3 equal width buttons with consistent height and no wrapping
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("Beginner", "Intermediate", "Experienced").forEach { level ->
+                ProfileViewModel.EXPERIENCE_LEVELS.forEach { level ->
                     val isSelected = state.ridingExperience.equals(level, ignoreCase = true)
                     Surface(
                         onClick = { if (state.isEditing) viewModel.updateRidingExperience(level) },
                         enabled = state.isEditing,
                         shape = RoundedCornerShape(12.dp),
                         color = if (isSelected) (if (isDark) Cyan.copy(alpha = 0.2f) else OceanBlue.copy(alpha = 0.15f)) else (if (isDark) DarkSurfaceVariant else Color(0xFFF5F8FC)),
-                        border = BorderStroke(1.5.dp, if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkBorder else Color(0xFFD6E2F2))),
+                        border = BorderStroke(
+                            1.5.dp,
+                            when {
+                                isSelected -> if (isDark) Cyan else OceanBlue
+                                state.fieldErrors.containsKey(ProfileViewModel.FIELD_RIDING_EXPERIENCE) -> MaterialTheme.colorScheme.error
+                                isDark -> DarkBorder
+                                else -> Color(0xFFD6E2F2)
+                            }
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
@@ -695,26 +936,41 @@ fun ProfileScreen(
                     }
                 }
             }
+            state.fieldErrors[ProfileViewModel.FIELD_RIDING_EXPERIENCE]?.let { err ->
+                Text(err, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            }
 
-            ProfileField("Years of Riding Experience", state.yearsExperience, state.isEditing, keyboardType = KeyboardType.Number) { viewModel.updateYearsExperience(it) }
-            ProfileField("Motorcycle Brand & Model", state.motorcycleBrandModel, state.isEditing) { viewModel.updateMotorcycleBrandModel(it) }
-            ProfileField("Engine Capacity (CC)", state.motorcycleCc, state.isEditing, keyboardType = KeyboardType.Number) { viewModel.updateMotorcycleCc(it) }
+            ProfileField(
+                label = "Years of Riding Experience *",
+                value = state.yearsExperience,
+                isEditing = state.isEditing,
+                keyboardType = KeyboardType.Number,
+                errorText = state.fieldErrors[ProfileViewModel.FIELD_YEARS_EXPERIENCE]
+            ) { viewModel.updateYearsExperience(it) }
 
             // Preferred Riding Styles with responsive FlowRow wrapping and distinct chip styles
-            Text("Preferred Riding Styles", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DeepNavy)
+            Text("Preferred Riding Styles *", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DeepNavy)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                listOf("Scenic", "Adventure", "Touring", "Weekend rides").forEach { style ->
+                ProfileViewModel.RIDING_STYLE_OPTIONS.forEach { style ->
                     val isSelected = state.ridingStyles.any { it.equals(style, ignoreCase = true) }
                     Surface(
                         onClick = { if (state.isEditing) viewModel.toggleRidingStyle(style) },
                         enabled = state.isEditing,
                         shape = RoundedCornerShape(12.dp),
                         color = if (isSelected) (if (isDark) Cyan.copy(alpha = 0.2f) else OceanBlue.copy(alpha = 0.12f)) else (if (isDark) DarkSurfaceVariant else Color(0xFFF5F8FC)),
-                        border = BorderStroke(1.dp, if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkBorder else Color(0xFFD6E2F2))),
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                isSelected -> if (isDark) Cyan else OceanBlue
+                                state.fieldErrors.containsKey(ProfileViewModel.FIELD_RIDING_STYLES) -> MaterialTheme.colorScheme.error
+                                isDark -> DarkBorder
+                                else -> Color(0xFFD6E2F2)
+                            }
+                        ),
                         modifier = Modifier.height(36.dp)
                     ) {
                         Row(
@@ -734,21 +990,26 @@ fun ProfileScreen(
                                 text = style,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkTextSecondary else DeepNavy)
+                                color = if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkTextSecondary else DeepNavy),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
                 }
             }
+            state.fieldErrors[ProfileViewModel.FIELD_RIDING_STYLES]?.let { err ->
+                Text(err, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            }
 
-            // Preferred Destinations with responsive FlowRow wrapping
-            Text("Preferred Destinations", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DeepNavy)
+            // Preferred Destinations (Optional — deduplicated, never preselected)
+            Text("Preferred Destinations (Optional)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DeepNavy)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                listOf("Ooty", "Coorg", "Munnar", "Goa", "Pondicherry", "Araku Valley", "Yelagiri").forEach { dest ->
+                ProfileViewModel.DESTINATION_OPTIONS.forEach { dest ->
                     val isSelected = state.preferredDestinations.any { it.equals(dest, ignoreCase = true) }
                     Surface(
                         onClick = { if (state.isEditing) viewModel.toggleDestination(dest) },
@@ -775,7 +1036,9 @@ fun ProfileScreen(
                                 text = dest,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkTextSecondary else DeepNavy)
+                                color = if (isSelected) (if (isDark) Cyan else OceanBlue) else (if (isDark) DarkTextSecondary else DeepNavy),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -788,8 +1051,8 @@ fun ProfileScreen(
             SwitchRow("Willing to Mentor Beginners", state.isWillingToMentor, state.isEditing) { viewModel.updateWillingToMentor(it) }
         }
 
-        // Section 3: Trip Preferences & Budget Card
-        SectionCard(title = "Trip Preferences & Budget") {
+        // Section 4: Travel Preferences & Budget (Optional)
+        SectionCard(title = "Travel Preferences & Budget (Optional)") {
             // Responsive budget row with clear currency labels
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -799,15 +1062,21 @@ fun ProfileScreen(
                     ProfileField("Min Budget (₹)", state.minBudget, state.isEditing, keyboardType = KeyboardType.Number) { viewModel.updateMinBudget(it) }
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    ProfileField("Max Budget (₹)", state.maxBudget, state.isEditing, keyboardType = KeyboardType.Number) { viewModel.updateMaxBudget(it) }
+                    ProfileField(
+                        label = "Max Budget (₹)",
+                        value = state.maxBudget,
+                        isEditing = state.isEditing,
+                        keyboardType = KeyboardType.Number,
+                        errorText = state.fieldErrors[ProfileViewModel.FIELD_MAX_BUDGET]
+                    ) { viewModel.updateMaxBudget(it) }
                 }
             }
 
-            ProfileField("Preferred Trip Duration", state.preferredDuration, state.isEditing) { viewModel.updatePreferredDuration(it) }
-            ProfileField("Preferred Departure Time", state.preferredDepartureTime, state.isEditing) { viewModel.updatePreferredDepartureTime(it) }
-            ProfileField("Travel Pace (e.g. Relaxed, Moderate)", state.travelPace, state.isEditing) { viewModel.updateTravelPace(it) }
-            ProfileField("Accommodation (e.g. Budget, Standard)", state.accommodationPreference, state.isEditing) { viewModel.updateAccommodationPreference(it) }
-            ProfileField("Starting City / Meeting Point", state.startingCity, state.isEditing) { viewModel.updateStartingCity(it) }
+            ProfileField("Preferred Trip Duration (Optional)", state.preferredDuration, state.isEditing) { viewModel.updatePreferredDuration(it) }
+            ProfileField("Preferred Departure Time (Optional)", state.preferredDepartureTime, state.isEditing) { viewModel.updatePreferredDepartureTime(it) }
+            ProfileField("Travel Pace (Optional)", state.travelPace, state.isEditing) { viewModel.updateTravelPace(it) }
+            ProfileField("Accommodation (Optional)", state.accommodationPreference, state.isEditing) { viewModel.updateAccommodationPreference(it) }
+            ProfileField("Starting City / Meeting Point (Optional)", state.startingCity, state.isEditing) { viewModel.updateStartingCity(it) }
         }
 
         // Section 4: Safety & Preferences Card
@@ -1182,6 +1451,57 @@ fun ProfileScreen(
             }
         )
     }
+
+    if (state.isPreviewingPublic) {
+        AlertDialog(
+            onDismissRequest = { viewModel.togglePublicPreview(false) },
+            containerColor = if (isDark) DarkSurface else Color.White,
+            title = { Text("Public Rider Profile Preview", fontWeight = FontWeight.Bold, color = DeepNavy) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        state.fullName.ifBlank { "Not provided" },
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = DeepNavy
+                    )
+                    Text(
+                        "City: ${state.cityState.ifBlank { "Not provided" }}",
+                        fontSize = 13.sp,
+                        color = if (isDark) DarkTextSecondary else Color.DarkGray
+                    )
+                    Text(
+                        "Motorcycle: ${state.combinedMotorcycleDisplay.ifBlank { "Not provided" }}${if (state.motorcycleCc.isNotBlank()) " (${state.motorcycleCc} CC)" else ""}",
+                        fontSize = 13.sp,
+                        color = OceanBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Experience: ${state.ridingExperience.ifBlank { "Not provided" }}${if (state.yearsExperience.isNotBlank()) " • ${state.yearsExperience} yr(s)" else ""}",
+                        fontSize = 13.sp,
+                        color = if (isDark) DarkTextSecondary else Color.DarkGray
+                    )
+                    Text(
+                        "Riding Styles: ${if (state.ridingStyles.isNotEmpty()) state.ridingStyles.joinToString(", ") else "Not provided"}",
+                        fontSize = 12.sp,
+                        color = if (isDark) DarkTextSecondary else Color.Gray
+                    )
+                    if (state.preferredDestinations.isNotEmpty()) {
+                        Text(
+                            "Preferred Destinations: ${state.preferredDestinations.joinToString(", ")}",
+                            fontSize = 12.sp,
+                            color = if (isDark) DarkTextSecondary else Color.Gray
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.togglePublicPreview(false) }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1219,6 +1539,7 @@ private fun ProfileField(
     isEditing: Boolean,
     keyboardType: KeyboardType = KeyboardType.Text,
     singleLine: Boolean = true,
+    errorText: String? = null,
     onValueChange: (String) -> Unit
 ) {
     val displayVal = value ?: ""
@@ -1227,6 +1548,8 @@ private fun ProfileField(
             value = displayVal,
             onValueChange = onValueChange,
             label = { Text(label) },
+            isError = errorText != null,
+            supportingText = errorText?.let { err -> { Text(err) } },
             modifier = Modifier.fillMaxWidth(),
             singleLine = singleLine,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
@@ -1237,12 +1560,15 @@ private fun ProfileField(
             Text(label, fontSize = 12.sp, color = if (AppSettingsState.isDarkMode) DarkTextSecondary else Color.Gray)
             Spacer(Modifier.height(2.dp))
             Text(
-                displayVal.ifBlank { "Not set" },
+                displayVal.ifBlank { "Not provided" },
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = DeepNavy,
+                color = if (displayVal.isBlank()) (if (AppSettingsState.isDarkMode) DarkTextSecondary else Color.Gray) else DeepNavy,
                 lineHeight = 20.sp
             )
+            if (errorText != null) {
+                Text(errorText, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }

@@ -44,12 +44,21 @@ object DynamicRoutingEngine {
     /**
      * Reverse-geocodes coordinates to a clean highway/landmark or town name
      */
-    suspend fun reverseGeocode(lat: Double, lon: Double): String = withContext(Dispatchers.IO) {
-        val roundedKey = "${String.format("%.3f", lat)},${String.format("%.3f", lon)}"
-        memoryReverseCache[roundedKey]?.let { return@withContext it }
+    suspend fun reverseGeocode(
+        lat: Double,
+        lon: Double,
+        fallbackLabel: String = "Starting location unavailable"
+    ): String = withContext(Dispatchers.IO) {
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) {
+            return@withContext fallbackLabel
+        }
+        val key4 = "${String.format(java.util.Locale.US, "%.4f", lat)},${String.format(java.util.Locale.US, "%.4f", lon)}"
+        val key3 = "${String.format(java.util.Locale.US, "%.3f", lat)},${String.format(java.util.Locale.US, "%.3f", lon)}"
+        memoryReverseCache[key4]?.let { return@withContext it }
+        memoryReverseCache[key3]?.let { return@withContext it }
 
         try {
-            val url = "https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lon&format=jsonv2"
+            val url = "https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lon&format=jsonv2&zoom=14&addressdetails=1"
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 6000
             conn.readTimeout = 6000
@@ -59,29 +68,43 @@ object DynamicRoutingEngine {
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
                 val obj = JSONObject(text)
                 val address = obj.optJSONObject("address")
-                val road = address?.optString("road", "")?.takeIf { it.isNotBlank() }
+                val village = address?.optString("village", "")?.takeIf { it.isNotBlank() }
+                val town = address?.optString("town", "")?.takeIf { it.isNotBlank() }
                 val suburb = address?.optString("suburb", "")?.takeIf { it.isNotBlank() }
-                val town = (address?.optString("town", "") ?: address?.optString("village", ""))?.takeIf { it.isNotBlank() }
-                val city = address?.optString("city", "")?.takeIf { it.isNotBlank() }
+                val neighbourhood = address?.optString("neighbourhood", "")?.takeIf { it.isNotBlank() }
+                val rawCity = address?.optString("city", "")?.takeIf { it.isNotBlank() }
+                val cleanCity = rawCity?.replace(Regex("\\s*Metropolitan Area\\s*", RegexOption.IGNORE_CASE), "")?.trim()?.takeIf { it.isNotBlank() }
+                val municipality = address?.optString("municipality", "")?.takeIf { it.isNotBlank() }
+                val district = address?.optString("state_district", "")?.takeIf { it.isNotBlank() }
                 val county = address?.optString("county", "")?.takeIf { it.isNotBlank() }
+                val objName = obj.optString("name", "").takeIf { it.isNotBlank() }
 
-                val name = when {
-                    road != null && town != null -> "$road, $town"
-                    road != null && suburb != null -> "$road, $suburb"
-                    road != null && city != null -> "$road, $city"
-                    town != null && county != null -> "$town, $county"
-                    town != null -> "$town Highway Junction"
-                    city != null -> "$city Highway Junction"
-                    else -> obj.optString("name", "Highway Road Junction").takeIf { it.isNotBlank() } ?: "Highway Road Junction"
+                val name = listOfNotNull(
+                    village,
+                    town,
+                    suburb,
+                    neighbourhood,
+                    objName,
+                    municipality,
+                    cleanCity,
+                    district,
+                    county
+                ).firstOrNull {
+                    !com.example.routemate.utils.LocationDisplayFormatter.isCoordinateOrIdString(it) &&
+                        !com.example.routemate.utils.LocationDisplayFormatter.isGenericAdminDivision(it)
                 }
-                memoryReverseCache[roundedKey] = name
+                    ?: cleanCity?.takeIf { !com.example.routemate.utils.LocationDisplayFormatter.isCoordinateOrIdString(it) }
+                    ?: fallbackLabel
+
+                if (name != fallbackLabel) {
+                    memoryReverseCache[key4] = name
+                    memoryReverseCache[key3] = name
+                }
                 return@withContext name
             }
         } catch (_: Throwable) {}
 
-        val fallback = "Highway Rest Area (${String.format("%.2f", lat)}, ${String.format("%.2f", lon)})"
-        memoryReverseCache[roundedKey] = fallback
-        fallback
+        fallbackLabel
     }
 
     /**
@@ -236,6 +259,32 @@ object DynamicRoutingEngine {
                 }
             }
         } catch (_: Throwable) {}
+
+        // Fallback token attempt for complex verbose street queries
+        val tokens = query.split(",", "-").map { it.trim() }.filter { it.length >= 3 }
+        for (token in tokens.reversed()) {
+            try {
+                val encodedToken = URLEncoder.encode("$token, India", "UTF-8")
+                val url = "https://nominatim.openstreetmap.org/search?q=$encodedToken&countrycodes=in&format=jsonv2&limit=1"
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.setRequestProperty("User-Agent", "RouteMate-Motorcycle-App/1.0 (Android Native)")
+
+                if (conn.responseCode == 200) {
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    val array = JSONArray(text)
+                    if (array.length() > 0) {
+                        val obj = array.getJSONObject(0)
+                        val lat = obj.getDouble("lat")
+                        val lon = obj.getDouble("lon")
+                        val coords = CoordinatesDto(lat, lon)
+                        memoryGeocodeCache[clean] = coords
+                        return@withContext coords
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
 
         // Fallback default coordinates if search returns empty
         val defaultResult = CoordinatesDto(13.0827, 80.2707)

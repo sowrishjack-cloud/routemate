@@ -42,6 +42,17 @@ if (file_exists($envFile)) {
             [$key, $val] = explode('=', $line, 2);
             $key = trim($key);
             $val = trim($val);
+            if ($val !== '' && ($val[0] === '"' || $val[0] === "'")) {
+                $quote = $val[0];
+                if (str_ends_with($val, $quote) && strlen($val) >= 2) {
+                    $val = substr($val, 1, -1);
+                }
+            } else {
+                $hashPos = strpos($val, ' #');
+                if ($hashPos !== false) {
+                    $val = trim(substr($val, 0, $hashPos));
+                }
+            }
             putenv("{$key}={$val}");
             $_ENV[$key] = $val;
             $_SERVER[$key] = $val;
@@ -91,7 +102,8 @@ if ($path === '' || $path === 'api' || $path === 'api/health') {
         $db->query('SELECT 1');
         $dbStatus = 'connected';
     } catch (\Throwable $e) {
-        $dbStatus = 'error: ' . $e->getMessage();
+        error_log('Health DB check error: ' . $e->getMessage());
+        $dbStatus = 'error';
     }
 
     \RouteMate\Helpers\Response::success([
@@ -106,6 +118,7 @@ if ($path === '' || $path === 'api' || $path === 'api/health') {
 if ($path === 'api/health/db' || $path === 'api/db-check') {
     try {
         $db = \RouteMate\Config\Database::getConnection();
+        $activeDbName = (string)($db->query('SELECT DATABASE()')->fetchColumn() ?: 'routemate_db');
         $tables = ['users', 'rider_profiles', 'trips', 'teams', 'team_members', 'team_join_requests', 'trip_requests', 'notifications', 'learning_resources', 'learning_progress'];
         $counts = [];
         foreach ($tables as $t) {
@@ -117,12 +130,12 @@ if ($path === 'api/health/db' || $path === 'api/db-check') {
             }
         }
         \RouteMate\Helpers\Response::success([
-            'database' => 'routemate_db',
+            'database' => $activeDbName,
             'status' => 'connected',
             'tables' => $counts
         ], 'Database connection verified');
     } catch (\Throwable $e) {
-        \RouteMate\Helpers\Response::error('Database check failed: ' . $e->getMessage(), 500);
+        \RouteMate\Helpers\Response::serverError('Database check failed', $e, 500);
     }
 }
 
@@ -301,6 +314,18 @@ if (($requestMethod === 'PUT' || $requestMethod === 'POST') && preg_match('#^api
     (new \RouteMate\Controllers\TeamController())->updateMeetingPoint((int)$matches[1]);
 }
 
+if ($requestMethod === 'DELETE' && preg_match('#^api/teams/(\d+)/meeting-point$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->deleteMeetingPoint((int)$matches[1]);
+}
+
+if (($requestMethod === 'PUT' || $requestMethod === 'POST') && preg_match('#^api/teams/(\d+)/meeting-point/respond$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->respondToMeetingPoint((int)$matches[1]);
+}
+
+if (($requestMethod === 'PUT' || $requestMethod === 'POST') && preg_match('#^api/teams/(\d+)/phase$#', $path, $matches)) {
+    (new \RouteMate\Controllers\TeamController())->updateTeamPhase((int)$matches[1]);
+}
+
 if ($requestMethod === 'POST' && preg_match('#^api/teams/(\d+)/locations$#', $path, $matches)) {
     (new \RouteMate\Controllers\TeamController())->updateLocation((int)$matches[1]);
 }
@@ -367,6 +392,18 @@ if ($requestMethod === 'GET' && preg_match('#^api/teams/(\d+)/budget-summary$#',
 }
 
 // --- RIDER VERIFICATION ROUTES ---
+if ($requestMethod === 'POST' && $path === 'api/verification/upload-document') {
+    (new \RouteMate\Controllers\VerificationController())->uploadDocument();
+}
+
+if ($requestMethod === 'DELETE' && preg_match('#^api/verification/documents/(\d+)$#', $path, $matches)) {
+    (new \RouteMate\Controllers\VerificationController())->deleteDocument((int)$matches[1]);
+}
+
+if ($requestMethod === 'GET' && preg_match('#^api/verification/documents/(\d+)/file$#', $path, $matches)) {
+    (new \RouteMate\Controllers\VerificationController())->streamDocument((int)$matches[1]);
+}
+
 if ($requestMethod === 'POST' && $path === 'api/verification/submit') {
     (new \RouteMate\Controllers\VerificationController())->submit();
 }
@@ -492,22 +529,107 @@ if (($requestMethod === 'PUT' || $requestMethod === 'POST') && (preg_match('#^ap
 if ($requestMethod === 'GET' && preg_match('#^api/uploads/([a-zA-Z0-9_\-]+)/([a-zA-Z0-9_\-\.]+)$#', $path, $matches)) {
     $folder = $matches[1];
     $filename = basename($matches[2]);
-    $filePath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . $folder . DIRECTORY_SEPARATOR . $filename;
 
-    if (file_exists($filePath)) {
-        $mime = mime_content_type($filePath) ?: 'application/octet-stream';
-        header("Content-Type: {$mime}");
-        header('Content-Length: ' . filesize($filePath));
-        header('Cache-Control: public, max-age=86400');
-        readfile($filePath);
-        exit;
+    if (!in_array($folder, ['avatars', 'verifications'], true) || str_starts_with($filename, '.')) {
+        \RouteMate\Helpers\Response::error('File not found', 404);
     }
-    \RouteMate\Helpers\Response::error('File not found', 404);
+
+    $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+    $allowedExts = $folder === 'verifications'
+        ? ['jpg', 'jpeg', 'png', 'webp', 'pdf']
+        : ['jpg', 'jpeg', 'png', 'webp'];
+    if (!in_array($ext, $allowedExts, true)) {
+        \RouteMate\Helpers\Response::error('File type not permitted', 403);
+    }
+
+    $caller = \RouteMate\Middleware\AuthMiddleware::authenticate(false);
+    $callerId = (int)$caller['id'];
+    $callerRole = strtolower((string)($caller['role'] ?? 'user'));
+
+    $filePath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . $folder . DIRECTORY_SEPARATOR . $filename;
+    if (!is_file($filePath)) {
+        \RouteMate\Helpers\Response::error('File not found', 404);
+    }
+
+    if ($folder === 'verifications' && $callerRole !== 'admin') {
+        $db = \RouteMate\Config\Database::getConnection();
+        $relPath = 'uploads/verifications/' . $filename;
+        $ownDoc = $db->prepare('SELECT 1 FROM verification_documents WHERE (stored_filename = :f1 OR file_path LIKE :p1) AND user_id = :u1 LIMIT 1');
+        $ownDoc->execute(['f1' => $filename, 'p1' => '%' . $relPath, 'u1' => $callerId]);
+        $isOwner = (bool)$ownDoc->fetchColumn();
+        if (!$isOwner) {
+            $ownVer = $db->prepare('SELECT 1 FROM rider_verifications WHERE user_id = :u1 AND (id_document_path LIKE :p1 OR vehicle_rc_path LIKE :p2 OR selfie_path LIKE :p3) LIMIT 1');
+            $ownVer->execute(['u1' => $callerId, 'p1' => '%' . $filename, 'p2' => '%' . $filename, 'p3' => '%' . $filename]);
+            $isOwner = (bool)$ownVer->fetchColumn();
+        }
+        if (!$isOwner) {
+            \RouteMate\Helpers\Response::error('Unauthorized: you cannot access another rider verification document', 403);
+        }
+    }
+
+    $finfo = function_exists('finfo_open') ? finfo_open(FILEINFO_MIME_TYPE) : false;
+    $detectedMime = $finfo ? (string)finfo_file($finfo, $filePath) : '';
+    if ($finfo) {
+        finfo_close($finfo);
+    }
+    $safeMimes = $folder === 'verifications'
+        ? ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+        : ['image/jpeg', 'image/png', 'image/webp'];
+    if (!in_array($detectedMime, $safeMimes, true)) {
+        \RouteMate\Helpers\Response::error('Unsafe file content rejected', 403);
+    }
+
+    header("Content-Type: {$detectedMime}");
+    header('X-Content-Type-Options: nosniff');
+    header('Content-Length: ' . filesize($filePath));
+    header('Cache-Control: private, max-age=3600');
+    readfile($filePath);
+    exit;
 }
 
-// --- AI MOTORCYCLE TRAVEL ASSISTANT & RECOMMENDATION ENGINE ROUTES ---
+// --- ROUTEMATE AI INTELLIGENCE ENGINE ROUTES (REPLACED CHATBOT) ---
 if ($requestMethod === 'POST' && $path === 'api/ai/ask') {
-    (new \RouteMate\Controllers\AiController())->ask();
+    \RouteMate\Helpers\Response::error('AI Assistant chatbot has been retired and replaced by RouteMate AI Intelligence modules.', 410);
+}
+
+if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/compatibility') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->compatibility();
+}
+
+if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/best-time') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->bestTimeToRide();
+}
+
+if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/cost-prediction') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->tripCostPrediction();
+}
+
+if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/behaviour-score') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->ridingBehaviourScore();
+}
+
+if ($requestMethod === 'POST' && $path === 'api/ai/intelligence/auto-team') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->autoTeamBuilder();
+}
+
+if ($requestMethod === 'GET' && preg_match('#^api/ai/intelligence/trust-score/(\d+)$#', $path, $matches)) {
+    (new \RouteMate\Controllers\AiIntelligenceController())->riderTrustScore((int)$matches[1]);
+}
+
+if ($requestMethod === 'GET' && $path === 'api/ai/intelligence/moderation') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->moderationDashboard();
+}
+
+if ($requestMethod === 'POST' && $path === 'api/ai/intelligence/moderation/review') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->moderationReviewDecision();
+}
+
+if ($requestMethod === 'POST' && $path === 'api/ai/intelligence/moderation/profile') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->moderationProfileDecision();
+}
+
+if ($requestMethod === 'GET' && preg_match('#^api/ai/intelligence/meeting-point-prediction/(\d+)$#', $path, $matches)) {
+    (new \RouteMate\Controllers\AiIntelligenceController())->meetingPointPrediction((int)$matches[1]);
 }
 
 if ($requestMethod === 'POST' && $path === 'api/ai/plan-trip') {

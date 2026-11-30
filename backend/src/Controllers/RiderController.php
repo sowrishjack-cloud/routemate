@@ -6,6 +6,7 @@ namespace RouteMate\Controllers;
 use RouteMate\Config\Database;
 use RouteMate\Helpers\Response;
 use RouteMate\Middleware\AuthMiddleware;
+use RouteMate\Services\AiIntelligence\TrustAndSafetyService;
 use PDO;
 
 class RiderController {
@@ -25,7 +26,7 @@ class RiderController {
         $maxBudget = isset($_GET['max_budget']) && is_numeric($_GET['max_budget']) ? (int)$_GET['max_budget'] : null;
         $level = trim((string)($_GET['level'] ?? ''));
 
-        // 2. Query all registered users and their rider profiles, plus any active open trip
+        // 2. Query only registered users with completed mandatory rider profiles
         $sql = '
             SELECT u.id AS user_id,
                    u.full_name AS name,
@@ -35,12 +36,17 @@ class RiderController {
                    u.bio,
                    p.riding_experience,
                    p.years_experience,
+                   p.motorcycle_brand,
+                   p.motorcycle_model,
                    p.motorcycle_brand_model,
                    p.motorcycle_cc,
+                   p.motorcycle_registration_number,
                    p.starting_city,
                    p.preferred_destinations,
                    p.typical_distance,
+                   p.min_budget,
                    p.max_budget,
+                   p.preferred_duration,
                    COALESCE(tm.id, t.id) AS trip_id,
                    COALESCE(tm.destination, t.destination) AS trip_destination,
                    COALESCE(tm.dates, t.dates) AS trip_dates,
@@ -55,7 +61,7 @@ class RiderController {
                    COALESCE(tm.status, t.status) AS trip_status,
                    tm.id AS active_team_id
             FROM users u
-            LEFT JOIN rider_profiles p ON u.id = p.user_id
+            INNER JOIN rider_profiles p ON u.id = p.user_id
             LEFT JOIN (
                 SELECT id, leader_id, destination, dates, budget, description, starting_point, distance, duration, meeting_point, status, members, target, level_required
                 FROM teams
@@ -65,7 +71,12 @@ class RiderController {
             LEFT JOIN (
                 SELECT * FROM trips WHERE status = "open" ORDER BY id DESC
             ) t ON t.creator_id = u.id
-            WHERE 1=1
+            WHERE p.profile_completed = 1
+              AND p.motorcycle_brand_model IS NOT NULL
+              AND TRIM(p.motorcycle_brand_model) != ""
+              AND p.motorcycle_cc IS NOT NULL
+              AND p.motorcycle_registration_number IS NOT NULL
+              AND TRIM(p.motorcycle_registration_number) != ""
         ';
 
         $params = [];
@@ -123,19 +134,44 @@ class RiderController {
         $stmt->execute($params);
         $riders = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Format each registered user with real database user ID
-        $formatted = array_map(function($r) {
+        $trustService = new TrustAndSafetyService();
+        $geocoding = new \RouteMate\Services\GeocodingService();
+
+        // Format each completed registered rider with real database profile data
+        $formatted = array_map(function($r) use ($trustService, $geocoding) {
             $userIdStr = (string)$r['user_id'];
-            $dest = !empty($r['trip_destination']) ? (string)$r['trip_destination'] : (!empty($r['preferred_destinations']) ? trim(explode(',', (string)$r['preferred_destinations'])[0]) : 'Scenic Hill Route');
-            $dates = !empty($r['trip_dates']) ? (string)$r['trip_dates'] : 'Upcoming Weekend';
-            $exp = !empty($r['riding_experience']) ? (string)$r['riding_experience'] : (!empty($r['trip_level']) ? (string)$r['trip_level'] : 'Intermediate');
-            $budget = !empty($r['trip_budget']) ? (int)$r['trip_budget'] : (!empty($r['max_budget']) ? (int)$r['max_budget'] : 3000);
-            $startPoint = !empty($r['trip_starting_point']) ? (string)$r['trip_starting_point'] : (!empty($r['starting_city']) ? (string)$r['starting_city'] : (!empty($r['city_state']) ? (string)$r['city_state'] : 'Chennai'));
-            $desc = !empty($r['trip_description']) ? (string)$r['trip_description'] : (!empty($r['bio']) ? (string)$r['bio'] : (!empty($r['motorcycle_brand_model']) ? "Riding {$r['motorcycle_brand_model']}. Looking for ride partners." : 'Motorcycle road trip enthusiast.'));
+            $rawDest = !empty($r['trip_destination'])
+                ? (string)$r['trip_destination']
+                : (!empty($r['preferred_destinations']) ? trim(explode(',', (string)$r['preferred_destinations'])[0]) : 'Open Touring');
+            $dest = $geocoding->sanitizePlaceLabel($rawDest, 'Open Touring');
+            $dates = !empty($r['trip_dates']) ? (string)$r['trip_dates'] : 'Flexible Dates';
+            $exp = (string)$r['riding_experience'];
+            $budget = !empty($r['trip_budget'])
+                ? (int)$r['trip_budget']
+                : (!empty($r['max_budget']) ? (int)$r['max_budget'] : 0);
+            $rawStartPoint = !empty($r['trip_starting_point'])
+                ? (string)$r['trip_starting_point']
+                : (!empty($r['starting_city']) ? (string)$r['starting_city'] : (string)$r['city_state']);
+            $startPoint = $geocoding->sanitizePlaceLabel($rawStartPoint, \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK);
+            $bikeSummary = trim((string)($r['motorcycle_brand_model'] ?? ''));
+            $ccSummary = !empty($r['motorcycle_cc']) ? " ({$r['motorcycle_cc']} CC)" : '';
+            $desc = !empty($r['trip_description'])
+                ? (string)$r['trip_description']
+                : (!empty($r['bio']) ? (string)$r['bio'] : "Riding {$bikeSummary}{$ccSummary} from {$startPoint}.");
+            $rawMeeting = !empty($r['trip_meeting_point']) ? (string)$r['trip_meeting_point'] : ($startPoint . ' Highway Point');
+            $meetingPoint = $geocoding->sanitizePlaceLabel($rawMeeting, $startPoint);
+
+            $trustScore = 65;
+            $trustTags = [];
+            try {
+                $trustProfile = $trustService->getRiderTrustProfile((int)$r['user_id']);
+                $trustScore = (int)($trustProfile['trust_score'] ?? 65);
+                $trustTags = $trustProfile['sentiment_tags'] ?? [];
+            } catch (\Throwable $ignored) {}
 
             return [
                 'id' => $userIdStr, // Real database user ID!
-                'name' => !empty($r['name']) ? (string)$r['name'] : 'Rider ' . $userIdStr,
+                'name' => !empty($r['name']) ? (string)$r['name'] : 'Rider',
                 'destination' => $dest,
                 'teamId' => !empty($r['active_team_id']) ? (int)$r['active_team_id'] : null,
                 'dates' => $dates,
@@ -145,10 +181,12 @@ class RiderController {
                 'startingPoint' => $startPoint,
                 'distance' => !empty($r['trip_distance']) ? (string)$r['trip_distance'] : (!empty($r['typical_distance']) ? (string)$r['typical_distance'] : '150 km'),
                 'duration' => !empty($r['trip_duration']) ? (string)$r['trip_duration'] : 'Weekend (2-3 days)',
-                'meetingPoint' => !empty($r['trip_meeting_point']) ? (string)$r['trip_meeting_point'] : ($startPoint . ' Highway Point'),
+                'meetingPoint' => $meetingPoint,
                 'riderCount' => !empty($r['trip_rider_count']) ? (string)$r['trip_rider_count'] : '1 rider',
                 'avatarUrl' => !empty($r['avatar_url']) ? (string)$r['avatar_url'] : 'ic_avatar_1',
                 'isVerified' => (bool)($r['is_verified'] ?? false),
+                'trustScore' => $trustScore,
+                'trustTags' => $trustTags,
                 'status' => 'open'
             ];
         }, $riders);
@@ -193,7 +231,7 @@ class RiderController {
                    COALESCE(tm.status, t.status) AS trip_status,
                    tm.id AS active_team_id
             FROM users u
-            LEFT JOIN rider_profiles p ON u.id = p.user_id
+            INNER JOIN rider_profiles p ON u.id = p.user_id
             LEFT JOIN trips t ON t.creator_id = u.id AND t.status = "open"
             LEFT JOIN (
                 SELECT id, leader_id, destination, dates, budget, description, starting_point, distance, duration, meeting_point, status, members, target, level_required
@@ -201,7 +239,7 @@ class RiderController {
                 WHERE status IN ("open", "active")
                 ORDER BY id DESC
             ) tm ON tm.leader_id = u.id
-            WHERE u.id = :id
+            WHERE u.id = :id AND p.profile_completed = 1
             LIMIT 1
         ');
         $stmt->execute(['id' => $id]);
@@ -250,17 +288,21 @@ class RiderController {
             Response::error('Rider not found', 404);
         }
 
+        $geocoding = new \RouteMate\Services\GeocodingService();
         $userIdStr = (string)$r['user_id'];
-        $dest = !empty($r['trip_destination']) ? (string)$r['trip_destination'] : (!empty($r['preferred_destinations']) ? trim(explode(',', (string)$r['preferred_destinations'])[0]) : 'Scenic Hill Route');
-        $dates = !empty($r['trip_dates']) ? (string)$r['trip_dates'] : 'Upcoming Weekend';
+        $rawDest = !empty($r['trip_destination']) ? (string)$r['trip_destination'] : (!empty($r['preferred_destinations']) ? trim(explode(',', (string)$r['preferred_destinations'])[0]) : 'Open Touring');
+        $dest = $geocoding->sanitizePlaceLabel($rawDest, 'Open Touring');
+        $dates = !empty($r['trip_dates']) ? (string)$r['trip_dates'] : 'Flexible Dates';
         $exp = !empty($r['riding_experience']) ? (string)$r['riding_experience'] : (!empty($r['trip_level']) ? (string)$r['trip_level'] : 'Intermediate');
-        $budget = !empty($r['trip_budget']) ? (int)$r['trip_budget'] : (!empty($r['max_budget']) ? (int)$r['max_budget'] : 3000);
-        $startPoint = !empty($r['trip_starting_point']) ? (string)$r['trip_starting_point'] : (!empty($r['starting_city']) ? (string)$r['starting_city'] : (!empty($r['city_state']) ? (string)$r['city_state'] : 'Chennai'));
-        $desc = !empty($r['trip_description']) ? (string)$r['trip_description'] : (!empty($r['bio']) ? (string)$r['bio'] : (!empty($r['motorcycle_brand_model']) ? "Riding {$r['motorcycle_brand_model']}. Looking for ride partners." : 'Motorcycle road trip enthusiast.'));
+        $budget = !empty($r['trip_budget']) ? (int)$r['trip_budget'] : (!empty($r['max_budget']) ? (int)$r['max_budget'] : 0);
+        $rawStartPoint = !empty($r['trip_starting_point']) ? (string)$r['trip_starting_point'] : (!empty($r['starting_city']) ? (string)$r['starting_city'] : (string)($r['city_state'] ?? ''));
+        $startPoint = $geocoding->sanitizePlaceLabel($rawStartPoint, \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK);
+        $desc = !empty($r['trip_description']) ? (string)$r['trip_description'] : (!empty($r['bio']) ? (string)$r['bio'] : (!empty($r['motorcycle_brand_model']) ? "Riding {$r['motorcycle_brand_model']} from {$startPoint}." : 'Motorcycle road trip enthusiast.'));
+        $meetingPoint = $geocoding->sanitizePlaceLabel(!empty($r['trip_meeting_point']) ? (string)$r['trip_meeting_point'] : ($startPoint . ' Highway Point'), $startPoint);
 
         $formatted = [
             'id' => $userIdStr,
-            'name' => !empty($r['name']) ? (string)$r['name'] : 'Rider ' . $userIdStr,
+            'name' => !empty($r['name']) ? (string)$r['name'] : 'Rider',
             'destination' => $dest,
             'dates' => $dates,
             'level' => $exp,
@@ -269,7 +311,7 @@ class RiderController {
             'startingPoint' => $startPoint,
             'distance' => !empty($r['trip_distance']) ? (string)$r['trip_distance'] : (!empty($r['typical_distance']) ? (string)$r['typical_distance'] : '150 km'),
             'duration' => !empty($r['trip_duration']) ? (string)$r['trip_duration'] : 'Weekend (2-3 days)',
-            'meetingPoint' => !empty($r['trip_meeting_point']) ? (string)$r['trip_meeting_point'] : ($startPoint . ' Highway Point'),
+            'meetingPoint' => $meetingPoint,
             'riderCount' => !empty($r['trip_rider_count']) ? (string)$r['trip_rider_count'] : '1 rider',
             'avatarUrl' => !empty($r['avatar_url']) ? (string)$r['avatar_url'] : 'ic_avatar_1',
             'isVerified' => (bool)($r['is_verified'] ?? false),

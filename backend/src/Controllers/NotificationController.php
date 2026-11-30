@@ -24,10 +24,10 @@ class NotificationController {
         $stmt->execute(['user_id' => $userId]);
         $notifications = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Convert is_read to boolean for clean JSON API response
+        // Return integer 0/1 matching NotificationDto.isRead: Int on Android
         $formatted = array_map(function($n) {
             $n['id'] = (int)$n['id'];
-            $n['is_read'] = (bool)$n['is_read'];
+            $n['is_read'] = !empty($n['is_read']) ? 1 : 0;
             return $n;
         }, $notifications);
 

@@ -29,6 +29,7 @@ class RideRequestController {
         $message = trim((string)($input['message'] ?? ''));
 
         $db = Database::getConnection();
+        \RouteMate\Helpers\ProfileValidator::requireCompletedProfile($db, $senderId);
 
         // If team_id is supplied, look up the real team to inherit accurate trip details
         $team = null;
@@ -41,6 +42,8 @@ class RideRequestController {
                 if (empty($startLocation)) $startLocation = $team['start_location'] ?? $team['starting_point'] ?? 'Chennai';
                 if (empty($travelDate)) $travelDate = $team['dates'] ?? $team['start_date'] ?? 'Upcoming Weekend';
                 if ($proposedBudget <= 0) $proposedBudget = (int)($team['budget'] ?? 2500);
+            } else {
+                $teamId = null;
             }
         }
 
@@ -65,8 +68,17 @@ class RideRequestController {
             }
         }
 
-        if (empty($startLocation)) $startLocation = 'Chennai';
-        if (empty($destination)) $destination = 'Scenic Hill Route';
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        if (empty($startLocation)) {
+            $startLocation = \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK;
+        } else {
+            $startLocation = $geocoding->sanitizePlaceLabel($startLocation, \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK);
+        }
+        if (empty($destination)) {
+            $destination = \RouteMate\Services\GeocodingService::UNAVAILABLE_DEST_FALLBACK;
+        } else {
+            $destination = $geocoding->sanitizePlaceLabel($destination, \RouteMate\Services\GeocodingService::UNAVAILABLE_DEST_FALLBACK);
+        }
         if (empty($travelDate)) $travelDate = 'Upcoming Weekend';
 
         // 1. Verify receiver exists
@@ -77,19 +89,54 @@ class RideRequestController {
         if (!$receiver) {
             Response::error('Target rider does not exist', 404);
         }
+        if (!\RouteMate\Helpers\ProfileValidator::isUserProfileCompleted($db, $receiverId)) {
+            Response::error('This rider has not completed their rider profile yet.', 422);
+        }
 
-        // 2. Check if there is already a pending request between sender and receiver
+        // 2. Check if there is already a pending request between sender and receiver in either direction
         $dupCheck = $db->prepare('
-            SELECT id, status FROM rider_connection_requests
-            WHERE sender_id = :sender_id AND receiver_id = :receiver_id AND status = "pending"
+            SELECT id, sender_id, status FROM rider_connection_requests
+            WHERE ((sender_id = :s1 AND receiver_id = :r1) OR (sender_id = :r2 AND receiver_id = :s2))
+              AND status = "pending"
             LIMIT 1
         ');
         $dupCheck->execute([
-            'sender_id' => $senderId,
-            'receiver_id' => $receiverId
+            's1' => $senderId,
+            'r1' => $receiverId,
+            'r2' => $receiverId,
+            's2' => $senderId
         ]);
-        if ($dupCheck->fetch()) {
-            Response::error('You already have a pending ride request with this rider. Please wait for their response.', 409);
+        if ($dupRow = $dupCheck->fetch(PDO::FETCH_ASSOC)) {
+            $msg = ((int)$dupRow['sender_id'] === $receiverId)
+                ? 'This rider has already sent you a pending ride request. Check Incoming Requests to accept it.'
+                : 'You already have a pending ride request with this rider. Please wait for their response.';
+            Response::error($msg, 409);
+        }
+
+        // 2b. If targeting a specific team, enforce membership and capacity limits
+        if ($team) {
+            if ((int)$team['leader_id'] === $senderId) {
+                Response::error('You are already the leader of this team.', 409);
+            }
+            $tmMemberChk = $db->prepare('
+                SELECT id FROM team_members
+                WHERE team_id = :tid AND user_id = :uid AND status = "approved"
+                LIMIT 1
+            ');
+            $tmMemberChk->execute(['tid' => $teamId, 'uid' => $senderId]);
+            if ($tmMemberChk->fetch()) {
+                Response::error('You are already an approved member of this team.', 409);
+            }
+            $capStmt = $db->prepare('
+                SELECT COUNT(DISTINCT user_id) FROM team_members
+                WHERE team_id = :tid AND status = "approved"
+            ');
+            $capStmt->execute(['tid' => $teamId]);
+            $approvedCount = max((int)($team['members'] ?? 1), (int)$capStmt->fetchColumn());
+            $targetCap = max(1, (int)($team['target'] ?? 5));
+            if ($approvedCount >= $targetCap || ($team['status'] ?? '') === 'full') {
+                Response::error('This team has reached maximum member capacity. No open seats left.', 400);
+            }
         }
 
         // 3. Check if already connected
@@ -212,15 +259,17 @@ class RideRequestController {
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $formatted = array_map(function($r) {
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $formatted = array_map(function($r) use ($geocoding) {
+            $routeParts = $geocoding->formatRouteDisplay($r['start_location'] ?? '', $r['destination'] ?? '');
             return [
                 'id' => (int)$r['id'],
                 'sender_id' => (int)$r['sender_id'],
                 'receiver_id' => (int)$r['receiver_id'],
                 'trip_id' => !empty($r['trip_id']) ? (int)$r['trip_id'] : null,
                 'team_id' => !empty($r['team_id']) ? (int)$r['team_id'] : null,
-                'start_location' => $r['start_location'] ?? 'Chennai',
-                'destination' => $r['destination'],
+                'start_location' => $routeParts['startingPoint'],
+                'destination' => $routeParts['destination'],
                 'travel_date' => $r['travel_date'],
                 'proposed_budget' => (int)$r['proposed_budget'],
                 'message' => $r['message'] ?? '',
@@ -233,7 +282,7 @@ class RideRequestController {
                     'name' => $r['sender_name'],
                     'avatar_url' => $r['sender_avatar'] ?? 'ic_avatar_1',
                     'is_verified' => (bool)$r['sender_is_verified'],
-                    'city' => $r['sender_city'] ?? '',
+                    'city' => !empty($r['sender_city']) ? $geocoding->sanitizePlaceLabel((string)$r['sender_city'], '') : '',
                     'bio' => $r['sender_bio'] ?? '',
                     'motorcycle_brand_model' => $r['motorcycle_brand_model'] ?? 'Motorcycle',
                     'motorcycle_cc' => (int)($r['motorcycle_cc'] ?? 350),
@@ -283,15 +332,17 @@ class RideRequestController {
         $stmt->execute(['uid' => $senderId]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $formatted = array_map(function($r) {
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $formatted = array_map(function($r) use ($geocoding) {
+            $routeParts = $geocoding->formatRouteDisplay($r['start_location'] ?? '', $r['destination'] ?? '');
             return [
                 'id' => (int)$r['id'],
                 'sender_id' => (int)$r['sender_id'],
                 'receiver_id' => (int)$r['receiver_id'],
                 'trip_id' => !empty($r['trip_id']) ? (int)$r['trip_id'] : null,
                 'team_id' => !empty($r['team_id']) ? (int)$r['team_id'] : null,
-                'start_location' => $r['start_location'] ?? 'Chennai',
-                'destination' => $r['destination'],
+                'start_location' => $routeParts['startingPoint'],
+                'destination' => $routeParts['destination'],
                 'travel_date' => $r['travel_date'],
                 'proposed_budget' => (int)$r['proposed_budget'],
                 'message' => $r['message'] ?? '',
@@ -304,7 +355,7 @@ class RideRequestController {
                     'name' => $r['receiver_name'],
                     'avatar_url' => $r['receiver_avatar'] ?? 'ic_avatar_1',
                     'is_verified' => (bool)$r['receiver_is_verified'],
-                    'city' => $r['receiver_city'] ?? '',
+                    'city' => !empty($r['receiver_city']) ? $geocoding->sanitizePlaceLabel((string)$r['receiver_city'], '') : '',
                     'motorcycle_brand_model' => $r['motorcycle_brand_model'] ?? 'Motorcycle',
                     'motorcycle_cc' => (int)($r['motorcycle_cc'] ?? 350),
                     'riding_experience' => $r['riding_experience'] ?? 'Intermediate',
@@ -400,8 +451,13 @@ class RideRequestController {
 
             // If direct rider-to-rider request without a team, create a shared team so multiple riders can join
             if ($teamId <= 0) {
-                $startLoc = !empty($req['start_location']) ? $req['start_location'] : 'Chennai';
-                $destLoc = !empty($req['destination']) ? $req['destination'] : 'Highway Route';
+                $geocoding = new \RouteMate\Services\GeocodingService();
+                $routeParts = $geocoding->formatRouteDisplay($req['start_location'] ?? '', $req['destination'] ?? '');
+                $startLoc = $routeParts['startingPoint'];
+                $destLoc = $routeParts['destination'];
+                $cleanMeeting = !empty($req['meeting_point'])
+                    ? $geocoding->sanitizePlaceLabel((string)$req['meeting_point'], $startLoc)
+                    : $startLoc;
                 $createTeamStmt = $db->prepare('
                     INSERT INTO teams (
                         leader_id, name, destination, starting_point, route_itinerary, dates,
@@ -418,11 +474,11 @@ class RideRequestController {
                     'name' => "{$startLoc} → {$destLoc} Crew",
                     'destination' => $destLoc,
                     'starting_point' => $startLoc,
-                    'route' => "{$startLoc} - {$destLoc}",
+                    'route' => "{$startLoc} → {$destLoc}",
                     'dates' => !empty($req['travel_date']) ? $req['travel_date'] : 'Upcoming Weekend',
                     'budget' => (int)($req['proposed_budget'] ?? 2500),
                     'description' => "Shared ride for {$startLoc} to {$destLoc}.",
-                    'meeting_point' => !empty($req['meeting_point']) ? $req['meeting_point'] : $startLoc
+                    'meeting_point' => $cleanMeeting
                 ]);
                 $teamId = (int)$db->lastInsertId();
 
@@ -658,6 +714,8 @@ class RideRequestController {
         $mergedPartners = [];
         $seenTeamPartnerKeys = [];
 
+        $geocoding = new \RouteMate\Services\GeocodingService();
+
         foreach (array_merge($teamRows, $rows) as $r) {
             $pId = (int)$r['partner_id'];
             $tId = !empty($r['team_rec_id']) ? (int)$r['team_rec_id'] : (!empty($r['team_id']) ? (int)$r['team_id'] : 0);
@@ -665,17 +723,30 @@ class RideRequestController {
             if (in_array($dedupKey, $seenTeamPartnerKeys, true)) continue;
             $seenTeamPartnerKeys[] = $dedupKey;
 
-            $dest = !empty($r['team_destination']) ? $r['team_destination'] : (!empty($r['req_destination']) ? $r['req_destination'] : 'Destination not set');
-            $start = !empty($r['team_starting_point']) ? $r['team_starting_point'] : (!empty($r['req_start_location']) ? $r['req_start_location'] : 'Chennai');
-            $mp = !empty($r['team_meeting_point']) ? $r['team_meeting_point'] : (!empty($r['req_meeting_point']) ? $r['req_meeting_point'] : 'Not set yet');
+            $rawDest = !empty($r['team_destination']) ? $r['team_destination'] : ($r['req_destination'] ?? '');
+            $rawStart = !empty($r['team_starting_point']) ? $r['team_starting_point'] : ($r['req_start_location'] ?? '');
+            $routeParts = $geocoding->formatRouteDisplay($rawStart, $rawDest);
+            $dest = $routeParts['destination'];
+            $start = $routeParts['startingPoint'];
+            $rawMp = !empty($r['team_meeting_point']) ? $r['team_meeting_point'] : ($r['req_meeting_point'] ?? '');
             $mpLat = !empty($r['team_meeting_lat']) ? (float)$r['team_meeting_lat'] : (!empty($r['req_meeting_lat']) ? (float)$r['req_meeting_lat'] : null);
             $mpLng = !empty($r['team_meeting_lng']) ? (float)$r['team_meeting_lng'] : (!empty($r['req_meeting_lng']) ? (float)$r['req_meeting_lng'] : null);
+            if ($rawMp !== '' && !$geocoding->isRawCoordinateOrId($rawMp)) {
+                $mp = $rawMp;
+            } elseif ($mpLat !== null && $mpLng !== null) {
+                $mp = $geocoding->reverseGeocode($mpLat, $mpLng) ?: 'Meeting point set on map';
+            } elseif ($rawMp !== '') {
+                $mp = $geocoding->sanitizePlaceLabel($rawMp, 'Meeting point pending');
+            } else {
+                $mp = 'Not set yet';
+            }
 
             $teamId = !empty($r['team_rec_id']) ? (int)$r['team_rec_id'] : (!empty($r['team_id']) ? (int)$r['team_id'] : null);
             $teamName = !empty($r['team_name']) ? (string)$r['team_name'] : 'Direct Ride Partner';
             $budget = !empty($r['team_budget']) ? (int)$r['team_budget'] : (!empty($r['req_budget']) ? (int)$r['req_budget'] : 0);
             $travelDate = !empty($r['team_dates']) ? (string)$r['team_dates'] : (!empty($r['req_travel_date']) ? (string)$r['req_travel_date'] : 'Upcoming Weekend');
             $distance = !empty($r['team_distance']) ? (string)$r['team_distance'] : '150 km';
+            $cleanPartnerCity = !empty($r['partner_city']) ? $geocoding->sanitizePlaceLabel((string)$r['partner_city'], '') : '';
 
             $mergedPartners[] = [
                 'connection_id' => (int)$r['connection_id'],
@@ -683,7 +754,7 @@ class RideRequestController {
                 'partner_name' => (string)$r['partner_name'],
                 'partner_avatar' => !empty($r['partner_avatar']) ? (string)$r['partner_avatar'] : 'ic_avatar_1',
                 'partner_is_verified' => (bool)($r['partner_is_verified'] ?? false),
-                'partner_city' => !empty($r['partner_city']) ? (string)$r['partner_city'] : '',
+                'partner_city' => $cleanPartnerCity,
                 'partner_phone' => !empty($r['partner_phone']) ? (string)$r['partner_phone'] : '',
                 'partner_email' => !empty($r['partner_email']) ? (string)$r['partner_email'] : '',
                 'partner_bio' => !empty($r['partner_bio']) ? (string)$r['partner_bio'] : '',
@@ -693,13 +764,14 @@ class RideRequestController {
                 'riding_styles' => !empty($r['riding_styles']) ? (string)$r['riding_styles'] : '',
                 'rating' => (float)($r['partner_rating'] ?? 5.0),
                 'review_count' => (int)($r['partner_review_count'] ?? 0),
-                'route' => "{$start} → {$dest}",
+                'route' => $routeParts['route'],
                 'start_location' => $start,
                 'destination' => $dest,
                 'travel_date' => $travelDate,
                 'budget' => $budget,
                 'connected_since' => !empty($r['responded_at']) ? $r['responded_at'] : (!empty($r['joined_at']) ? $r['joined_at'] : date('c')),
                 'team_id' => $teamId,
+                'trip_id' => !empty($r['trip_id']) ? (int)$r['trip_id'] : null,
                 'team_name' => $teamName,
                 'meeting_point' => $mp,
                 'meeting_point_lat' => $mpLat,

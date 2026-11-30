@@ -37,7 +37,10 @@ class RiderRepository {
                         distance = dto.safeDistance,
                         duration = dto.safeDuration,
                         meetingPoint = dto.safeMeetingPoint,
-                        isVerified = dto.isVerified
+                        isVerified = dto.isVerified,
+                        trustScore = dto.trustScore,
+                        trustTags = dto.trustTags ?: emptyList(),
+                        teamId = dto.teamId
                     )
                 }
                 RiderCache.cachedRiders = riders

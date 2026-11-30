@@ -12,7 +12,21 @@ class SessionManager private constructor(context: Context) {
     private val _isLoggedIn = MutableStateFlow(hasToken())
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
 
-    fun saveAuth(token: String, userId: Int, email: String, name: String, city: String? = null) {
+    private val _userIdFlow = MutableStateFlow(getUserId())
+    val userIdFlow: StateFlow<Int> = _userIdFlow.asStateFlow()
+
+    private val _profileCompletedFlow = MutableStateFlow(isProfileCompleted())
+    val profileCompletedFlow: StateFlow<Boolean> = _profileCompletedFlow.asStateFlow()
+
+    fun saveAuth(
+        token: String,
+        userId: Int,
+        email: String,
+        name: String,
+        city: String? = null,
+        profileCompleted: Boolean = false
+    ) {
+        com.example.routemate.data.repository.RiderCache.cachedRiders = emptyList()
         val editor = prefs.edit()
             .putBoolean(KEY_INITIALIZED, true)
             .putString(KEY_TOKEN, token)
@@ -20,24 +34,32 @@ class SessionManager private constructor(context: Context) {
             .putString(KEY_EMAIL, email)
             .putString(KEY_NAME, name)
             .putBoolean(KEY_IS_GUEST, false)
+            .putBoolean(KEY_PROFILE_COMPLETED, profileCompleted)
         if (!city.isNullOrBlank()) {
             editor.putString(KEY_CITY, city)
+        } else {
+            editor.remove(KEY_CITY)
         }
         editor.apply()
+        _userIdFlow.value = userId
+        _profileCompletedFlow.value = profileCompleted
         _isLoggedIn.value = true
     }
 
-    fun continueAsGuest() {
-        prefs.edit()
-            .putBoolean(KEY_INITIALIZED, true)
-            .putString(KEY_TOKEN, "guest_session_token")
-            .putInt(KEY_USER_ID, 0)
-            .putString(KEY_EMAIL, "guest@routemate.dev")
-            .putString(KEY_NAME, "Guest Rider")
-            .putBoolean(KEY_IS_GUEST, true)
-            .apply()
-        _isLoggedIn.value = true
+    fun setProfileCompleted(completed: Boolean) {
+        prefs.edit().putBoolean(KEY_PROFILE_COMPLETED, completed).apply()
+        _profileCompletedFlow.value = completed
     }
+
+    fun updateUserSummary(name: String? = null, email: String? = null, city: String? = null) {
+        val editor = prefs.edit()
+        if (!name.isNullOrBlank()) editor.putString(KEY_NAME, name)
+        if (!email.isNullOrBlank()) editor.putString(KEY_EMAIL, email)
+        if (!city.isNullOrBlank()) editor.putString(KEY_CITY, city)
+        editor.apply()
+    }
+
+    fun isProfileCompleted(): Boolean = prefs.getBoolean(KEY_PROFILE_COMPLETED, false)
 
     fun getToken(): String? = prefs.getString(KEY_TOKEN, null)
 
@@ -54,14 +76,19 @@ class SessionManager private constructor(context: Context) {
     fun hasToken(): Boolean = !prefs.getString(KEY_TOKEN, null).isNullOrBlank()
 
     fun clearSession() {
+        com.example.routemate.data.repository.RiderCache.cachedRiders = emptyList()
         prefs.edit()
             .remove(KEY_TOKEN)
             .remove(KEY_USER_ID)
             .remove(KEY_EMAIL)
             .remove(KEY_NAME)
+            .remove(KEY_CITY)
             .remove(KEY_IS_GUEST)
+            .remove(KEY_PROFILE_COMPLETED)
             .putBoolean(KEY_INITIALIZED, true)
             .apply()
+        _userIdFlow.value = -1
+        _profileCompletedFlow.value = false
         _isLoggedIn.value = false
     }
 
@@ -82,6 +109,7 @@ class SessionManager private constructor(context: Context) {
         private const val KEY_NAME = "logged_in_name"
         private const val KEY_CITY = "logged_in_city"
         private const val KEY_IS_GUEST = "logged_in_is_guest"
+        private const val KEY_PROFILE_COMPLETED = "logged_in_profile_completed"
         private const val KEY_INITIALIZED = "has_initialized_session"
 
         @Volatile

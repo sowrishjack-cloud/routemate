@@ -40,8 +40,22 @@ object LiveLocationHolder {
 
     var activeTripId: Int? = null
     var isTrackingActive: Boolean = false
+    private var lastAcceptedFixTimeMs: Long = 0L
 
     fun updateLocation(location: Location) {
+        if (location.latitude.isNaN() || location.longitude.isNaN() ||
+            (location.latitude == 0.0 && location.longitude == 0.0)
+        ) {
+            return
+        }
+        val fixTime = location.time
+        if (fixTime > 0L && lastAcceptedFixTimeMs > 0L && fixTime + 5000L < lastAcceptedFixTimeMs) {
+            // Ignore stale/outdated buffered fixes
+            return
+        }
+        if (fixTime > lastAcceptedFixTimeMs) {
+            lastAcceptedFixTimeMs = fixTime
+        }
         val speedKmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
         val bearing = if (location.hasBearing()) location.bearing else 0f
         val accuracy = if (location.hasAccuracy()) location.accuracy else 0f
@@ -57,9 +71,14 @@ object LiveLocationHolder {
         )
     }
 
+    fun setGpsDisabled() {
+        _locationFlow.value = _locationFlow.value.copy(isGpsActive = false)
+    }
+
     fun setInactive() {
         _locationFlow.value = _locationFlow.value.copy(isGpsActive = false)
         isTrackingActive = false
+        lastAcceptedFixTimeMs = 0L
     }
 }
 
@@ -126,7 +145,21 @@ class RiderLocationService : Service(), LocationListener {
         val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-        if (!hasFine && !hasCoarse) return
+        if (!hasFine && !hasCoarse) {
+            LiveLocationHolder.setInactive()
+            return
+        }
+
+        // Check if GPS or Network provider is currently enabled
+        val gpsEnabled = try { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) } catch (_: Throwable) { false }
+        val netEnabled = try { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Throwable) { false }
+        if (!gpsEnabled && !netEnabled) {
+            LiveLocationHolder.setGpsDisabled()
+        }
+
+        // Remove any prior registrations when tripId/service restarts cleanly
+        try { locationCallback?.let { fusedLocationClient?.removeLocationUpdates(it) } } catch (_: Throwable) {}
+        try { locationManager.removeUpdates(this) } catch (_: Throwable) {}
 
         // 1. Google Play Services FusedLocationProviderClient (High Accuracy, Smooth Bearing & Speed)
         try {
@@ -140,6 +173,18 @@ class RiderLocationService : Service(), LocationListener {
                     val lastLocation = result.lastLocation ?: return
                     LiveLocationHolder.updateLocation(lastLocation)
                 }
+
+                override fun onLocationAvailability(availability: LocationAvailability) {
+                    if (!availability.isLocationAvailable) {
+                        val anyEnabled = try {
+                            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                                locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                        } catch (_: Throwable) { false }
+                        if (!anyEnabled) {
+                            LiveLocationHolder.setGpsDisabled()
+                        }
+                    }
+                }
             }
 
             fusedLocationClient?.requestLocationUpdates(locationRequest, locationCallback!!, Looper.getMainLooper())
@@ -150,7 +195,7 @@ class RiderLocationService : Service(), LocationListener {
 
         // 2. Hardware GPS Provider Fallback
         try {
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (gpsEnabled) {
                 locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     2000L,
@@ -158,7 +203,7 @@ class RiderLocationService : Service(), LocationListener {
                     this
                 )
             }
-            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            if (netEnabled) {
                 locationManager.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
                     3000L,
@@ -177,10 +222,10 @@ class RiderLocationService : Service(), LocationListener {
         updateJob?.cancel()
         updateJob = serviceScope.launch {
             while (isActive) {
-                delay(3000L)
+                delay(2500L)
                 val tripId = LiveLocationHolder.activeTripId ?: continue
                 val data = LiveLocationHolder.locationFlow.value
-                if (data.isGpsActive && data.latitude != 0.0) {
+                if (data.isGpsActive && data.latitude != 0.0 && !data.latitude.isNaN()) {
                     liveRepository.updateLocation(
                         tripId = tripId,
                         latitude = data.latitude,
@@ -188,7 +233,8 @@ class RiderLocationService : Service(), LocationListener {
                         speed = data.speedKmh,
                         bearing = data.bearing,
                         accuracy = data.accuracy,
-                        isSharing = true
+                        isSharing = true,
+                        timestamp = data.timestamp
                     )
                 }
             }
@@ -263,8 +309,17 @@ class RiderLocationService : Service(), LocationListener {
         LiveLocationHolder.updateLocation(location)
     }
 
-    override fun onProviderEnabled(provider: String) {}
-    override fun onProviderDisabled(provider: String) {}
+    override fun onProviderEnabled(provider: String) {
+        startLocationUpdates()
+    }
+
+    override fun onProviderDisabled(provider: String) {
+        val gpsOn = try { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) } catch (_: Throwable) { false }
+        val netOn = try { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Throwable) { false }
+        if (!gpsOn && !netOn) {
+            LiveLocationHolder.setGpsDisabled()
+        }
+    }
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 

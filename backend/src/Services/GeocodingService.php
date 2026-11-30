@@ -8,8 +8,349 @@ use PDO;
 
 class GeocodingService {
     private const NOMINATIM_BASE_URL = 'https://nominatim.openstreetmap.org/search';
+    private const NOMINATIM_REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
     private const USER_AGENT = 'RouteMate-Motorcycle-Assistant/1.0 (contact: support@routemate.dev)';
     private const ATTRIBUTION = 'Data © OpenStreetMap contributors, ODbL 1.0 (https://osm.org/copyright)';
+    public const UNAVAILABLE_START_FALLBACK = 'Starting location unavailable';
+    public const UNAVAILABLE_DEST_FALLBACK = 'Destination unavailable';
+    public const UNAVAILABLE_LOCATION_FALLBACK = 'Location unavailable';
+
+    /** @var array<string, string> */
+    private static array $reverseMemo = [];
+
+    /**
+     * Parse raw GPS coordinate text such as "13.0280, 80.0162" or "Lat: 13.0280, Lng: 80.0162".
+     * Returns ['lat' => float, 'lon' => float] or null when text is already a readable place name.
+     */
+    public function parseCoordinates(?string $text): ?array {
+        $clean = trim((string)$text);
+        if ($clean === '') {
+            return null;
+        }
+        $pattern = '/^\s*(?:gps\s*[:=]?\s*)?(?:lat(?:itude)?\s*[:=]?\s*)?(-?\d{1,2}\.\d{2,})\s*[,;\s]+\s*(?:lng|lon|longitude)?\s*[:=]?\s*(-?\d{1,3}\.\d{2,})\s*$/i';
+        if (preg_match($pattern, $clean, $m) === 1) {
+            $lat = (float)$m[1];
+            $lon = (float)$m[2];
+            if (is_finite($lat) && is_finite($lon) && abs($lat) <= 90.0 && abs($lon) <= 180.0 && !($lat == 0.0 && $lon == 0.0)) {
+                return ['lat' => $lat, 'lon' => $lon];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Check whether text is raw coordinates or a bare numeric database identifier.
+     */
+    public function isRawCoordinateOrId(?string $text): bool {
+        $clean = trim((string)$text);
+        if ($clean === '') {
+            return false;
+        }
+        if ($this->parseCoordinates($clean) !== null) {
+            return true;
+        }
+        return preg_match('/^\d+$/', $clean) === 1;
+    }
+
+    /**
+     * Reverse-geocode GPS coordinates into a human-readable locality/city name using
+     * in-memory cache -> MySQL geocoding_cache -> Nominatim OpenStreetMap API.
+     */
+    public function reverseGeocode(float $lat, float $lon, bool $allowNetwork = true): ?string {
+        if (!is_finite($lat) || !is_finite($lon) || abs($lat) > 90.0 || abs($lon) > 180.0 || ($lat == 0.0 && $lon == 0.0)) {
+            return null;
+        }
+
+        $k4 = sprintf('rev4:%.4f,%.4f', $lat, $lon);
+        $k3 = sprintf('rev3:%.3f,%.3f', $lat, $lon);
+
+        if (isset(self::$reverseMemo[$k4])) {
+            return self::$reverseMemo[$k4];
+        }
+        if (isset(self::$reverseMemo[$k3])) {
+            return self::$reverseMemo[$k3];
+        }
+
+        $db = null;
+        try {
+            $db = Database::getConnection();
+            $stmt = $db->prepare('SELECT query_key, display_name FROM geocoding_cache WHERE query_key IN (:k4, :k3)');
+            $stmt->execute(['k4' => $k4, 'k3' => $k3]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $resolvedFromCache = null;
+            foreach ($rows as $row) {
+                $candidate = trim((string)($row['display_name'] ?? ''));
+                if ($candidate !== '' && !$this->isRawCoordinateOrId($candidate) && !$this->isGenericAdminDivision($candidate)) {
+                    $resolvedFromCache = $candidate;
+                    if (($row['query_key'] ?? '') === $k4) {
+                        break;
+                    }
+                }
+            }
+            if ($resolvedFromCache !== null) {
+                self::$reverseMemo[$k4] = $resolvedFromCache;
+                self::$reverseMemo[$k3] = $resolvedFromCache;
+                return $resolvedFromCache;
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal cache lookup error
+        }
+
+        if (!$allowNetwork) {
+            return null;
+        }
+
+        $url = self::NOMINATIM_REVERSE_URL . '?format=jsonv2&lat=' . urlencode((string)$lat)
+            . '&lon=' . urlencode((string)$lon) . '&zoom=14&addressdetails=1';
+
+        $raw = $this->httpGetJson($url);
+        if ($raw === null) {
+            return null;
+        }
+
+        $data = json_decode($raw, true);
+        if (!is_array($data)) {
+            return null;
+        }
+
+        $addr = is_array($data['address'] ?? null) ? $data['address'] : [];
+        $cityCandidate = trim((string)($addr['city'] ?? ''));
+        if ($cityCandidate !== '' && stripos($cityCandidate, 'metropolitan area') !== false) {
+            $stripped = trim((string)preg_replace('/\s*metropolitan area\s*/i', '', $cityCandidate));
+            if ($stripped !== '') {
+                $cityCandidate = $stripped;
+            }
+        }
+
+        $candidates = [
+            $addr['village'] ?? '',
+            $addr['town'] ?? '',
+            $addr['suburb'] ?? '',
+            $addr['neighbourhood'] ?? '',
+            $addr['city_district'] ?? '',
+            $data['name'] ?? '',
+            $addr['municipality'] ?? '',
+            $cityCandidate,
+            $addr['state_district'] ?? '',
+            $addr['county'] ?? '',
+            $addr['state'] ?? '',
+        ];
+
+        $placeName = null;
+        foreach ($candidates as $c) {
+            $t = trim((string)$c);
+            if ($t !== '' && !$this->isRawCoordinateOrId($t) && !$this->isGenericAdminDivision($t)) {
+                $placeName = $t;
+                break;
+            }
+        }
+
+        if ($placeName === null && !empty($data['display_name'])) {
+            $firstPart = trim((string)explode(',', (string)$data['display_name'])[0]);
+            if ($firstPart !== '' && !$this->isRawCoordinateOrId($firstPart) && !$this->isGenericAdminDivision($firstPart)) {
+                $placeName = $firstPart;
+            }
+        }
+
+        if ($placeName === null && $cityCandidate !== '' && !$this->isRawCoordinateOrId($cityCandidate)) {
+            $placeName = $cityCandidate;
+        }
+
+        if ($placeName === null) {
+            return null;
+        }
+
+        self::$reverseMemo[$k4] = $placeName;
+        self::$reverseMemo[$k3] = $placeName;
+
+        if ($db !== null) {
+            try {
+                $cacheStmt = $db->prepare('
+                    INSERT INTO geocoding_cache (query_key, lat, lon, display_name)
+                    VALUES (:k, :lat, :lon, :name)
+                    ON DUPLICATE KEY UPDATE lat = VALUES(lat), lon = VALUES(lon), display_name = VALUES(display_name)
+                ');
+                foreach ([$k4, $k3] as $cacheKey) {
+                    $cacheStmt->execute([
+                        'k' => $cacheKey,
+                        'lat' => $lat,
+                        'lon' => $lon,
+                        'name' => $placeName
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                // Non-fatal cache store error
+            }
+        }
+
+        return $placeName;
+    }
+
+    private function isGenericAdminDivision(string $text): bool {
+        $trimmed = trim($text);
+        if ($trimmed === '') {
+            return false;
+        }
+        return preg_match('/^(?:(?:municipal\s+)?ward|zone|division|circle|block)\s*[-#]?\s*\d+[a-z]?$/i', $trimmed) === 1
+            || preg_match('/^(?:central|north|south|east|west|northeast|northwest|southeast|southwest)\s+zone$/i', $trimmed) === 1;
+    }
+
+    /**
+     * Convert raw coordinates or numeric identifiers into a human-readable place name.
+     */
+    public function sanitizePlaceLabel(?string $raw, string $fallback = self::UNAVAILABLE_START_FALLBACK, bool $allowNetwork = true): string {
+        $trimmed = trim((string)$raw);
+        if ($trimmed === '' || strcasecmp($trimmed, 'Location Not Specified') === 0) {
+            return $fallback;
+        }
+
+        $coords = $this->parseCoordinates($trimmed);
+        if ($coords !== null) {
+            $resolved = $this->reverseGeocode($coords['lat'], $coords['lon'], $allowNetwork);
+            return $resolved ?? $fallback;
+        }
+
+        if (preg_match('/^\d+$/', $trimmed) === 1) {
+            return $fallback;
+        }
+
+        // Strip trailing/embedded coordinates if accidentally appended inside strings like "Start (13.0280, 80.0162)"
+        $cleanEmbedded = preg_replace('/\b(?:lat(?:itude)?\s*[:=]?\s*)?-?\d{1,2}\.\d{3,}\s*[,;\s]+\s*(?:lng|lon|longitude)?\s*[:=]?\s*-?\d{1,3}\.\d{3,}\b/i', '', $trimmed);
+        $cleanEmbedded = trim((string)$cleanEmbedded, " \t\n\r\0\x0B,-:");
+        $result = ($cleanEmbedded !== '' && !$this->isRawCoordinateOrId($cleanEmbedded)) ? $cleanEmbedded : $trimmed;
+        if ($result === '' || $this->isRawCoordinateOrId($result)) {
+            return $fallback;
+        }
+        return ($result === strtolower($result) && preg_match('/^[a-z\s]+$/', $result) === 1)
+            ? ucwords($result)
+            : $result;
+    }
+
+    /**
+     * Format clean "Source → Destination" route string without exposing coordinates or IDs.
+     */
+    public function formatRouteDisplay(
+        ?string $start,
+        ?string $dest,
+        ?string $rawRoute = null,
+        string $startFallback = self::UNAVAILABLE_START_FALLBACK,
+        string $destFallback = self::UNAVAILABLE_DEST_FALLBACK
+    ): array {
+        $startCandidate = trim((string)$start);
+        $destCandidate = trim((string)$dest);
+        $routeCandidate = trim((string)$rawRoute);
+
+        if ($routeCandidate !== '') {
+            if (str_contains($routeCandidate, '→')) {
+                $parts = array_map('trim', explode('→', $routeCandidate, 2));
+                if ($startCandidate === '' && !empty($parts[0])) $startCandidate = $parts[0];
+                if ($destCandidate === '' && !empty($parts[1])) $destCandidate = $parts[1];
+            } elseif (str_contains($routeCandidate, ' - ')) {
+                $parts = array_map('trim', explode(' - ', $routeCandidate, 2));
+                if ($startCandidate === '' && !empty($parts[0])) $startCandidate = $parts[0];
+                if ($destCandidate === '' && !empty($parts[1])) $destCandidate = $parts[1];
+            }
+        }
+
+        $cleanStart = $this->sanitizePlaceLabel($startCandidate, $startFallback);
+        $cleanDest = $this->sanitizePlaceLabel($destCandidate, $destFallback);
+
+        return [
+            'startingPoint' => $cleanStart,
+            'destination' => $cleanDest,
+            'route' => "{$cleanStart} → {$cleanDest}"
+        ];
+    }
+
+    /**
+     * Repair any historical rows whose text location fields contain raw coordinates
+     * while preserving all numeric latitude/longitude columns intact.
+     */
+    public function repairStoredCoordinatePlaces(PDO $db): void {
+        try {
+            $coordRegex = '[0-9]{1,2}\\.[0-9]{2,}[[:space:]]*,[[:space:]]*-?[0-9]{1,3}\\.[0-9]{2,}';
+
+            $teamStmt = $db->query("SELECT id, starting_point, destination, route_itinerary, meeting_point FROM teams WHERE starting_point REGEXP '{$coordRegex}' OR destination REGEXP '{$coordRegex}' OR route_itinerary REGEXP '{$coordRegex}' OR meeting_point REGEXP '{$coordRegex}'");
+            $updTeam = $db->prepare('UPDATE teams SET starting_point = :sp, destination = :dest, route_itinerary = :rt, meeting_point = :mp WHERE id = :id');
+            foreach ($teamStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $clean = $this->formatRouteDisplay($row['starting_point'], $row['destination'], $row['route_itinerary']);
+                $mp = !empty($row['meeting_point'])
+                    ? $this->sanitizePlaceLabel($row['meeting_point'], $clean['startingPoint'])
+                    : $clean['startingPoint'];
+                $updTeam->execute([
+                    'sp' => $clean['startingPoint'],
+                    'dest' => $clean['destination'],
+                    'rt' => "{$clean['startingPoint']} → {$clean['destination']}",
+                    'mp' => $mp,
+                    'id' => (int)$row['id']
+                ]);
+            }
+
+            $tripStmt = $db->query("SELECT id, starting_point, destination, meeting_point FROM trips WHERE starting_point REGEXP '{$coordRegex}' OR destination REGEXP '{$coordRegex}' OR meeting_point REGEXP '{$coordRegex}'");
+            $updTrip = $db->prepare('UPDATE trips SET starting_point = :sp, destination = :dest, meeting_point = :mp WHERE id = :id');
+            foreach ($tripStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $sp = $this->sanitizePlaceLabel($row['starting_point'], self::UNAVAILABLE_START_FALLBACK);
+                $dest = $this->sanitizePlaceLabel($row['destination'], self::UNAVAILABLE_DEST_FALLBACK);
+                $mp = !empty($row['meeting_point']) ? $this->sanitizePlaceLabel($row['meeting_point'], $sp) : $sp;
+                $updTrip->execute([
+                    'sp' => $sp,
+                    'dest' => $dest,
+                    'mp' => $mp,
+                    'id' => (int)$row['id']
+                ]);
+            }
+
+            $reqStmt = $db->query("SELECT id, start_location, destination, meeting_point FROM rider_connection_requests WHERE start_location REGEXP '{$coordRegex}' OR destination REGEXP '{$coordRegex}' OR meeting_point REGEXP '{$coordRegex}'");
+            $updReq = $db->prepare('UPDATE rider_connection_requests SET start_location = :sp, destination = :dest, meeting_point = :mp WHERE id = :id');
+            foreach ($reqStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $sp = $this->sanitizePlaceLabel($row['start_location'], self::UNAVAILABLE_START_FALLBACK);
+                $dest = $this->sanitizePlaceLabel($row['destination'], self::UNAVAILABLE_DEST_FALLBACK);
+                $mp = !empty($row['meeting_point']) ? $this->sanitizePlaceLabel($row['meeting_point'], $sp) : null;
+                $updReq->execute([
+                    'sp' => $sp,
+                    'dest' => $dest,
+                    'mp' => $mp,
+                    'id' => (int)$row['id']
+                ]);
+            }
+        } catch (\Throwable $e) {
+            error_log('RouteMate repairStoredCoordinatePlaces error: ' . $e->getMessage());
+        }
+    }
+
+    private function httpGetJson(string $url): ?string {
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            if ($ch !== false) {
+                curl_setopt_array($ch, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_TIMEOUT => 7,
+                    CURLOPT_CONNECTTIMEOUT => 5,
+                    CURLOPT_HTTPHEADER => [
+                        'User-Agent: ' . self::USER_AGENT,
+                        'Accept: application/json'
+                    ]
+                ]);
+                $res = curl_exec($ch);
+                $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+                if (is_string($res) && $code >= 200 && $code < 300) {
+                    return $res;
+                }
+            }
+        }
+
+        $ctx = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'header' => "User-Agent: " . self::USER_AGENT . "\r\nAccept: application/json\r\n",
+                'timeout' => 7,
+                'ignore_errors' => true
+            ]
+        ]);
+        $raw = @file_get_contents($url, false, $ctx);
+        return is_string($raw) && $raw !== '' ? $raw : null;
+    }
 
     /**
      * Known geographic fallback coordinates for top Indian motorcycle touring hubs

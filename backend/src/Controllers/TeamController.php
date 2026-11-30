@@ -10,16 +10,26 @@ use PDO;
 
 class TeamController {
     public function index(): void {
+        $authUser = AuthMiddleware::authenticate(true);
+        $currentUserId = $authUser ? (int)($authUser['id'] ?? 0) : 0;
+
         $db = Database::getConnection();
 
-        $stmt = $db->query('
+        $stmt = $db->prepare('
             SELECT t.id, 
                    t.name, 
                    t.destination, 
                    t.dates, 
                    t.route_itinerary AS route, 
                    t.budget, 
-                   COALESCE((SELECT COUNT(DISTINCT tm.user_id) FROM team_members tm WHERE tm.team_id = t.id AND tm.status = "approved"), t.members) AS members, 
+                   GREATEST(
+                       1,
+                       CASE
+                           WHEN (SELECT COUNT(DISTINCT tm.user_id) FROM team_members tm WHERE tm.team_id = t.id AND tm.status = "approved") > 0
+                               THEN (SELECT COUNT(DISTINCT tm.user_id) FROM team_members tm WHERE tm.team_id = t.id AND tm.status = "approved")
+                           ELSE COALESCE(t.members, 1)
+                       END
+                   ) AS members,
                    t.target, 
                    t.level_required AS level, 
                    t.description,
@@ -29,35 +39,78 @@ class TeamController {
                    t.meeting_point AS meetingPoint,
                    t.status,
                    t.leader_id,
-                   u.full_name AS leader_name,
+                   COALESCE(u.full_name, "Rider Leader") AS leader_name,
                    u.avatar_url AS leader_avatar,
-                   u.is_verified AS leader_is_verified
+                   COALESCE(u.is_verified, 0) AS leader_is_verified,
+                   CASE
+                       WHEN :uid1 > 0 AND (
+                           t.leader_id = :uid2
+                           OR EXISTS (SELECT 1 FROM team_members tm2 WHERE tm2.team_id = t.id AND tm2.user_id = :uid3 AND tm2.status = "approved")
+                       ) THEN 1
+                       ELSE 0
+                   END AS is_member,
+                   CASE
+                       WHEN :uid4 > 0 AND (
+                           EXISTS (SELECT 1 FROM team_join_requests tjr WHERE tjr.team_id = t.id AND tjr.user_id = :uid5 AND tjr.status = "pending")
+                           OR EXISTS (SELECT 1 FROM rider_connection_requests rcr WHERE rcr.team_id = t.id AND rcr.sender_id = :uid6 AND rcr.status = "pending")
+                       ) THEN 1
+                       ELSE 0
+                   END AS is_requested
             FROM teams t
-            JOIN users u ON t.leader_id = u.id
+            LEFT JOIN users u ON t.leader_id = u.id
             ORDER BY t.id DESC
         ');
+        $stmt->execute([
+            'uid1' => $currentUserId,
+            'uid2' => $currentUserId,
+            'uid3' => $currentUserId,
+            'uid4' => $currentUserId,
+            'uid5' => $currentUserId,
+            'uid6' => $currentUserId,
+        ]);
         $teams = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $formatted = array_map(function($team) {
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $geocoding->repairStoredCoordinatePlaces($db);
+
+        $formatted = array_map(function($team) use ($currentUserId, $geocoding) {
+            $isMember = ((int)($team['is_member'] ?? 0)) === 1;
+            $isRequested = !$isMember && (((int)($team['is_requested'] ?? 0)) === 1);
+            $membershipStatus = $isMember
+                ? (((int)($team['leader_id'] ?? 0) === $currentUserId && $currentUserId > 0) ? 'leader' : 'member')
+                : ($isRequested ? 'requested' : 'none');
+
+            $routeParts = $geocoding->formatRouteDisplay(
+                $team['startingPoint'] ?? '',
+                $team['destination'] ?? '',
+                $team['route'] ?? null
+            );
+            $cleanMeeting = !empty($team['meetingPoint'])
+                ? $geocoding->sanitizePlaceLabel((string)$team['meetingPoint'], $routeParts['startingPoint'])
+                : 'Meeting Point To Be Decided';
+
             return [
                 'id' => (string)($team['id'] ?? '1'),
                 'name' => !empty($team['name']) ? (string)$team['name'] : 'Riding Crew',
-                'destination' => !empty($team['destination']) ? (string)$team['destination'] : 'Scenic Route',
+                'destination' => $routeParts['destination'],
                 'dates' => !empty($team['dates']) ? (string)$team['dates'] : 'Upcoming',
-                'route' => !empty($team['route']) ? (string)$team['route'] : 'Scenic Highway',
+                'route' => $routeParts['route'],
                 'budget' => (int)($team['budget'] ?? 2500),
                 'members' => (int)($team['members'] ?? 1),
                 'target' => (int)($team['target'] ?? 6),
                 'level' => !empty($team['level']) ? (string)$team['level'] : 'All levels',
                 'description' => (string)($team['description'] ?? 'Join our motorcycle riding crew.'),
-                'startingPoint' => !empty($team['startingPoint']) ? (string)$team['startingPoint'] : 'Bengaluru',
+                'startingPoint' => $routeParts['startingPoint'],
                 'distance' => !empty($team['distance']) ? (string)$team['distance'] : '160 km',
                 'duration' => !empty($team['duration']) ? (string)$team['duration'] : '3.5 hrs',
-                'meetingPoint' => !empty($team['meetingPoint']) ? (string)$team['meetingPoint'] : 'Silk Board Flyover, Bengaluru',
+                'meetingPoint' => $cleanMeeting,
                 'status' => !empty($team['status']) ? (string)$team['status'] : 'open',
                 'leader_id' => (int)($team['leader_id'] ?? 1),
                 'leaderName' => (string)($team['leader_name'] ?? 'Rider Leader'),
-                'leaderIsVerified' => (bool)($team['leader_is_verified'] ?? false)
+                'leaderIsVerified' => (bool)($team['leader_is_verified'] ?? false),
+                'isMember' => $isMember,
+                'isRequested' => $isRequested,
+                'membershipStatus' => $membershipStatus
             ];
         }, $teams);
 
@@ -112,21 +165,31 @@ class TeamController {
         $membersStmt->execute(['team_id' => $id]);
         $members = $membersStmt->fetchAll(PDO::FETCH_ASSOC);
 
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $routeParts = $geocoding->formatRouteDisplay(
+            $team['startingPoint'] ?? '',
+            $team['destination'] ?? '',
+            $team['route'] ?? null
+        );
+        $cleanMeeting = !empty($team['meetingPoint'])
+            ? $geocoding->sanitizePlaceLabel((string)$team['meetingPoint'], $routeParts['startingPoint'])
+            : 'Meeting Point To Be Decided';
+
         $formatted = [
             'id' => (string)$team['id'],
             'name' => $team['name'],
-            'destination' => $team['destination'],
+            'destination' => $routeParts['destination'],
             'dates' => $team['dates'],
-            'route' => $team['route'],
+            'route' => $routeParts['route'],
             'budget' => (int)$team['budget'],
             'members' => (int)$team['members'],
             'target' => (int)$team['target'],
             'level' => $team['level'],
             'description' => $team['description'],
-            'startingPoint' => $team['startingPoint'],
+            'startingPoint' => $routeParts['startingPoint'],
             'distance' => $team['distance'],
             'duration' => $team['duration'],
-            'meetingPoint' => $team['meetingPoint'],
+            'meetingPoint' => $cleanMeeting,
             'status' => $team['status'],
             'leader_id' => (int)$team['leader_id'],
             'leaderName' => $team['leader_name'],
@@ -140,15 +203,25 @@ class TeamController {
         $user = AuthMiddleware::authenticate(false);
         $userId = (int)$user['id'];
 
+        $db = Database::getConnection();
+        \RouteMate\Helpers\ProfileValidator::requireCompletedProfile($db, $userId);
+
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $name = trim((string)($input['name'] ?? $input['team_name'] ?? ''));
-        $destination = trim((string)($input['destination'] ?? ''));
-        $startingPoint = trim((string)($input['starting_point'] ?? $input['start_location'] ?? ''));
+        $rawDestination = trim((string)($input['destination'] ?? ''));
+        $rawStartingPoint = trim((string)($input['starting_point'] ?? $input['start_location'] ?? ''));
 
-        if (empty($name) || empty($destination) || empty($startingPoint)) {
+        if (empty($name) || empty($rawDestination) || empty($rawStartingPoint)) {
             Response::error('Team name, destination, and starting point are required', 422);
         }
+
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $origCoordHint = $geocoding->parseCoordinates($rawStartingPoint);
+        $destCoordHint = $geocoding->parseCoordinates($rawDestination);
+
+        $startingPoint = $geocoding->sanitizePlaceLabel($rawStartingPoint, \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK);
+        $destination = $geocoding->sanitizePlaceLabel($rawDestination, \RouteMate\Services\GeocodingService::UNAVAILABLE_DEST_FALLBACK);
 
         $dates = trim((string)($input['dates'] ?? ''));
         if (empty($dates) && !empty($input['start_date'])) {
@@ -158,22 +231,30 @@ class TeamController {
         $budget = isset($input['budget']) ? (int)$input['budget'] : 2500;
         $target = isset($input['target']) ? (int)$input['target'] : (isset($input['max_members']) ? (int)$input['max_members'] : 6);
         $level = trim((string)($input['level'] ?? $input['level_required'] ?? 'All levels'));
-        $route = trim((string)($input['route'] ?? $input['route_itinerary'] ?? "{$startingPoint} - {$destination}"));
+        $routeParts = $geocoding->formatRouteDisplay(
+            $startingPoint,
+            $destination,
+            trim((string)($input['route'] ?? $input['route_itinerary'] ?? ''))
+        );
+        $route = $routeParts['route'];
         $distance = trim((string)($input['distance'] ?? ''));
         $duration = trim((string)($input['duration'] ?? ''));
 
         // If distance/duration not provided or default placeholder, calculate using real OSRM road routing
         if (empty($distance) || $distance === '160 km' || $distance === 'Not calculated yet') {
-            $routing = new \RouteMate\Services\RoutingService();
-            $geocoding = new \RouteMate\Services\GeocodingService();
-            $oGeo = $geocoding->geocode($startingPoint);
-            $dGeo = $geocoding->geocode($destination);
-            if ($oGeo && $dGeo) {
-                $r = $routing->calculateRoute((float)$oGeo['lat'], (float)$oGeo['lon'], (float)$dGeo['lat'], (float)$dGeo['lon']);
-                if (!empty($r['routes'][0]['distance_km'])) {
-                    $distance = round((float)$r['routes'][0]['distance_km']) . ' km';
-                    $duration = $r['routes'][0]['duration_formatted'] ?? '1 day';
+            try {
+                $routing = new \RouteMate\Services\RoutingService();
+                $oGeo = $origCoordHint ?: $geocoding->geocode($startingPoint);
+                $dGeo = $destCoordHint ?: $geocoding->geocode($destination);
+                if ($oGeo && $dGeo) {
+                    $r = $routing->calculateRoute((float)$oGeo['lat'], (float)$oGeo['lon'], (float)$dGeo['lat'], (float)$dGeo['lon']);
+                    if (!empty($r['routes'][0]['distance_km'])) {
+                        $distance = round((float)$r['routes'][0]['distance_km']) . ' km';
+                        $duration = $r['routes'][0]['duration_formatted'] ?? '1 day';
+                    }
                 }
+            } catch (\Throwable $routeErr) {
+                error_log('TeamController::create routing fallback: ' . $routeErr->getMessage());
             }
             if (empty($distance) || $distance === '160 km') {
                 $distance = 'Not calculated yet';
@@ -181,7 +262,10 @@ class TeamController {
             }
         }
 
-        $meetingPoint = trim((string)($input['meeting_point'] ?? $startingPoint));
+        $rawMeetingPoint = trim((string)($input['meeting_point'] ?? ''));
+        $meetingPoint = $rawMeetingPoint !== ''
+            ? $geocoding->sanitizePlaceLabel($rawMeetingPoint, $startingPoint)
+            : $startingPoint;
         $description = trim((string)($input['description'] ?? "Looking for riders to join {$name} to {$destination}."));
 
         $db = Database::getConnection();
@@ -264,8 +348,10 @@ class TeamController {
 
             $this->show($newTeamId);
 
-        } catch (\Exception $e) {
-            $db->rollBack();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             Response::error('Failed to create team: ' . $e->getMessage(), 500);
         }
     }
@@ -307,17 +393,33 @@ class TeamController {
                 WHERE id = :id
             ');
 
+            $geocoding = new \RouteMate\Services\GeocodingService();
+            $cleanDest = !empty($input['destination'])
+                ? $geocoding->sanitizePlaceLabel(trim((string)$input['destination']), \RouteMate\Services\GeocodingService::UNAVAILABLE_DEST_FALLBACK)
+                : null;
+            $cleanStart = !empty($input['starting_point'])
+                ? $geocoding->sanitizePlaceLabel(trim((string)$input['starting_point']), \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK)
+                : null;
+            $cleanMp = !empty($input['meeting_point'])
+                ? $geocoding->sanitizePlaceLabel(trim((string)$input['meeting_point']), $cleanStart ?? \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK)
+                : null;
+            $cleanRoute = null;
+            if (!empty($input['route'])) {
+                $rp = $geocoding->formatRouteDisplay($cleanStart, $cleanDest, trim((string)$input['route']));
+                $cleanRoute = $rp['route'];
+            }
+
             $updateStmt->execute([
                 'name' => !empty($input['name']) ? trim((string)$input['name']) : null,
-                'destination' => !empty($input['destination']) ? trim((string)$input['destination']) : null,
-                'starting_point' => !empty($input['starting_point']) ? trim((string)$input['starting_point']) : null,
-                'route' => !empty($input['route']) ? trim((string)$input['route']) : null,
+                'destination' => $cleanDest,
+                'starting_point' => $cleanStart,
+                'route' => $cleanRoute,
                 'dates' => !empty($input['dates']) ? trim((string)$input['dates']) : null,
                 'budget' => isset($input['budget']) ? (int)$input['budget'] : null,
                 'target' => isset($input['target']) ? (int)$input['target'] : null,
                 'level_required' => !empty($input['level_required']) ? trim((string)$input['level_required']) : null,
                 'description' => !empty($input['description']) ? trim((string)$input['description']) : null,
-                'meeting_point' => !empty($input['meeting_point']) ? trim((string)$input['meeting_point']) : null,
+                'meeting_point' => $cleanMp,
                 'status' => !empty($input['status']) ? trim((string)$input['status']) : null,
                 'id' => $id
             ]);
@@ -349,7 +451,7 @@ class TeamController {
             FROM team_members tm
             JOIN users u ON tm.user_id = u.id
             LEFT JOIN rider_profiles p ON u.id = p.user_id
-            WHERE tm.team_id = :team_id
+            WHERE tm.team_id = :team_id AND tm.status = "approved"
             ORDER BY tm.role DESC, tm.id ASC
         ');
         $stmt->execute(['team_id' => $id]);
@@ -368,6 +470,7 @@ class TeamController {
         $userId = (int)$user['id'];
 
         $db = Database::getConnection();
+        \RouteMate\Helpers\ProfileValidator::requireCompletedProfile($db, $userId);
 
         $stmt = $db->prepare('SELECT * FROM teams WHERE id = :id LIMIT 1');
         $stmt->execute(['id' => $id]);
@@ -381,7 +484,12 @@ class TeamController {
             Response::error('You are already the leader of this team', 400);
         }
 
-        if ((int)$team['members'] >= (int)$team['target'] || $team['status'] === 'full') {
+        $cntStmt = $db->prepare('SELECT COUNT(DISTINCT user_id) FROM team_members WHERE team_id = :team_id AND status = "approved"');
+        $cntStmt->execute(['team_id' => $id]);
+        $approvedCount = max((int)($team['members'] ?? 1), (int)$cntStmt->fetchColumn());
+        $targetCap = max(1, (int)($team['target'] ?? 6));
+
+        if ($approvedCount >= $targetCap || ($team['status'] ?? '') === 'full') {
             Response::error('This team has reached maximum member capacity. No open seats left.', 400);
         }
 
@@ -392,14 +500,32 @@ class TeamController {
             Response::error('You are already an approved member of this team', 400);
         }
 
-        // Duplicate-request check in rider_connection_requests or team_join_requests
+        // Duplicate-request check across rider_connection_requests (both directions) and team_join_requests
         $reqStmt = $db->prepare('
-            SELECT id, status FROM rider_connection_requests
-            WHERE team_id = :team_id AND sender_id = :user_id AND status = "pending"
+            SELECT id, sender_id, status FROM rider_connection_requests
+            WHERE team_id = :team_id
+              AND ((sender_id = :u1 AND receiver_id = :l1) OR (sender_id = :l2 AND receiver_id = :u2))
+              AND status = "pending"
             LIMIT 1
         ');
-        $reqStmt->execute(['team_id' => $id, 'user_id' => $userId]);
+        $reqStmt->execute([
+            'team_id' => $id,
+            'u1' => $userId,
+            'l1' => (int)$team['leader_id'],
+            'l2' => (int)$team['leader_id'],
+            'u2' => $userId
+        ]);
         $existingReq = $reqStmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$existingReq) {
+            $tjrPend = $db->prepare('
+                SELECT id, status FROM team_join_requests
+                WHERE team_id = :team_id AND user_id = :user_id AND status = "pending"
+                LIMIT 1
+            ');
+            $tjrPend->execute(['team_id' => $id, 'user_id' => $userId]);
+            $existingReq = $tjrPend->fetch(PDO::FETCH_ASSOC);
+        }
 
         if ($existingReq) {
             Response::success([
@@ -418,17 +544,40 @@ class TeamController {
         try {
             $db->beginTransaction();
 
-            // 1. Insert into team_join_requests with status 'pending'
-            $insertStmt = $db->prepare('
-                INSERT INTO team_join_requests (team_id, user_id, message, status)
-                VALUES (:team_id, :user_id, :message, "pending")
-            ');
-            $insertStmt->execute([
-                'team_id' => $id,
-                'user_id' => $userId,
-                'message' => $message
-            ]);
-            $teamJoinReqId = (int)$db->lastInsertId();
+            // 1. Insert or reset row in team_join_requests with status 'pending'
+            $existingTjr = $db->prepare('SELECT id FROM team_join_requests WHERE team_id = :team_id AND user_id = :user_id LIMIT 1');
+            $existingTjr->execute(['team_id' => $id, 'user_id' => $userId]);
+            $tjrRow = $existingTjr->fetch(PDO::FETCH_ASSOC);
+            if ($tjrRow) {
+                $updTjr = $db->prepare('UPDATE team_join_requests SET message = :message, status = "pending" WHERE id = :id');
+                $updTjr->execute(['message' => $message, 'id' => (int)$tjrRow['id']]);
+                $teamJoinReqId = (int)$tjrRow['id'];
+            } else {
+                $insertStmt = $db->prepare('
+                    INSERT INTO team_join_requests (team_id, user_id, message, status)
+                    VALUES (:team_id, :user_id, :message, "pending")
+                ');
+                $insertStmt->execute([
+                    'team_id' => $id,
+                    'user_id' => $userId,
+                    'message' => $message
+                ]);
+                $teamJoinReqId = (int)$db->lastInsertId();
+            }
+
+            $geocoding = new \RouteMate\Services\GeocodingService();
+            $cleanJoinStart = $geocoding->sanitizePlaceLabel(
+                (string)($team['starting_point'] ?? ''),
+                \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK
+            );
+            $cleanJoinDest = $geocoding->sanitizePlaceLabel(
+                (string)($team['destination'] ?? ''),
+                \RouteMate\Services\GeocodingService::UNAVAILABLE_DEST_FALLBACK
+            );
+            $rawJoinMp = trim((string)($team['meeting_point'] ?? ''));
+            $cleanJoinMp = $rawJoinMp !== ''
+                ? $geocoding->sanitizePlaceLabel($rawJoinMp, \RouteMate\Services\GeocodingService::UNAVAILABLE_LOCATION_FALLBACK)
+                : null;
 
             // 2. Insert into rider_connection_requests with status 'pending'
             $insConn = $db->prepare('
@@ -446,12 +595,12 @@ class TeamController {
                 'sender_id' => $userId,
                 'receiver_id' => (int)$team['leader_id'],
                 'team_id' => $id,
-                'start_location' => !empty($team['starting_point']) ? $team['starting_point'] : 'Chennai',
-                'destination' => !empty($team['destination']) ? $team['destination'] : 'Highway Corridor',
+                'start_location' => $cleanJoinStart,
+                'destination' => $cleanJoinDest,
                 'travel_date' => !empty($team['dates']) ? $team['dates'] : 'Upcoming Weekend',
                 'proposed_budget' => (int)($team['budget'] ?? 2500),
                 'message' => $message,
-                'meeting_point' => $team['meeting_point'] ?? null,
+                'meeting_point' => $cleanJoinMp,
                 'meeting_point_lat' => $team['meeting_point_lat'] ?? null,
                 'meeting_point_lng' => $team['meeting_point_lng'] ?? null
             ]);
@@ -480,8 +629,10 @@ class TeamController {
                 'message' => 'Join request sent to the team leader! You will be notified when they approve.'
             ], 'Join request sent to the team leader! Awaiting approval.', 201);
 
-        } catch (\Exception $e) {
-            $db->rollBack();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             Response::error('Failed to submit join request: ' . $e->getMessage(), 500);
         }
     }
@@ -501,14 +652,28 @@ class TeamController {
             return;
         }
 
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $cleanDest = $geocoding->sanitizePlaceLabel((string)$team['destination'], \RouteMate\Services\GeocodingService::UNAVAILABLE_DEST_FALLBACK);
+        $cleanStart = $geocoding->sanitizePlaceLabel((string)$team['starting_point'], \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK);
+        $lat = $team['meeting_point_lat'] !== null ? (float)$team['meeting_point_lat'] : null;
+        $lng = $team['meeting_point_lng'] !== null ? (float)$team['meeting_point_lng'] : null;
+        $rawMp = trim((string)($team['meeting_point'] ?? ''));
+        if ($rawMp !== '' && !$geocoding->isRawCoordinateOrId($rawMp)) {
+            $cleanMp = $rawMp;
+        } elseif ($lat !== null && $lng !== null) {
+            $cleanMp = $geocoding->reverseGeocode($lat, $lng) ?: $cleanStart;
+        } else {
+            $cleanMp = $rawMp !== '' ? $geocoding->sanitizePlaceLabel($rawMp, $cleanStart) : '';
+        }
+
         Response::success([
             'team_id' => (int)$team['id'],
             'team_name' => (string)$team['name'],
-            'destination' => (string)$team['destination'],
-            'starting_point' => (string)$team['starting_point'],
-            'meeting_point' => (string)($team['meeting_point'] ?? ''),
-            'latitude' => $team['meeting_point_lat'] !== null ? (float)$team['meeting_point_lat'] : null,
-            'longitude' => $team['meeting_point_lng'] !== null ? (float)$team['meeting_point_lng'] : null,
+            'destination' => $cleanDest,
+            'starting_point' => $cleanStart,
+            'meeting_point' => $cleanMp,
+            'latitude' => $lat,
+            'longitude' => $lng,
             'updated_at' => (string)$team['updated_at']
         ], 'Meeting point retrieved');
     }
@@ -522,9 +687,17 @@ class TeamController {
         $userId = (int)$user['id'];
 
         $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
-        $meetingPoint = trim((string)($input['meeting_point'] ?? ''));
+        $rawMeetingPoint = trim((string)($input['meeting_point'] ?? ''));
         $lat = isset($input['latitude']) && is_numeric($input['latitude']) ? (float)$input['latitude'] : null;
         $lng = isset($input['longitude']) && is_numeric($input['longitude']) ? (float)$input['longitude'] : null;
+
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $meetingPoint = $rawMeetingPoint;
+        if ($geocoding->isRawCoordinateOrId($rawMeetingPoint) || $rawMeetingPoint === '') {
+            $meetingPoint = ($lat !== null && $lng !== null)
+                ? ($geocoding->reverseGeocode($lat, $lng) ?: 'Meeting Point')
+                : $geocoding->sanitizePlaceLabel($rawMeetingPoint, 'Meeting Point');
+        }
 
         $db = Database::getConnection();
 
@@ -557,8 +730,8 @@ class TeamController {
      * Post current live location coordinates for team riders.
      */
     public function updateLocation(int $id): void {
-        $user = AuthMiddleware::authenticate(true);
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $data = json_decode(file_get_contents('php://input'), true) ?? [];
         $lat = (float)($data['latitude'] ?? 0.0);
@@ -575,42 +748,52 @@ class TeamController {
 
         $db = Database::getConnection();
 
-        // Check if row already exists for this team and user
-        $chk = $db->prepare('SELECT id FROM trip_rider_locations WHERE team_id = :team_id AND user_id = :user_id LIMIT 1');
-        $chk->execute(['team_id' => $id, 'user_id' => $userId]);
-        $existing = $chk->fetch(PDO::FETCH_ASSOC);
+        $stmt = $db->prepare('
+            INSERT INTO trip_rider_locations
+                (trip_id, team_id, user_id, latitude, longitude, speed, bearing, accuracy, is_sharing, is_online, updated_at)
+            VALUES
+                (:trip_id, :team_id, :user_id, :lat, :lng, :speed, :bearing, :accuracy, :is_sharing, 1, NOW())
+            ON DUPLICATE KEY UPDATE
+                team_id = VALUES(team_id),
+                latitude = VALUES(latitude),
+                longitude = VALUES(longitude),
+                speed = VALUES(speed),
+                bearing = VALUES(bearing),
+                accuracy = VALUES(accuracy),
+                is_sharing = VALUES(is_sharing),
+                is_online = 1,
+                updated_at = NOW()
+        ');
+        $stmt->execute([
+            'trip_id' => $id,
+            'team_id' => $id,
+            'user_id' => $userId,
+            'lat' => $lat,
+            'lng' => $lng,
+            'speed' => $speed,
+            'bearing' => $bearing,
+            'accuracy' => $accuracy,
+            'is_sharing' => $isSharing
+        ]);
 
-        if ($existing) {
-            $upd = $db->prepare('
-                UPDATE trip_rider_locations
-                SET latitude = :lat, longitude = :lng, speed = :speed, bearing = :bearing, accuracy = :accuracy,
-                    is_sharing = :is_sharing, is_online = 1, updated_at = NOW()
-                WHERE id = :rid
-            ');
-            $upd->execute([
-                'lat' => $lat,
-                'lng' => $lng,
-                'speed' => $speed,
-                'bearing' => $bearing,
-                'accuracy' => $accuracy,
-                'is_sharing' => $isSharing,
-                'rid' => $existing['id']
-            ]);
-        } else {
-            $ins = $db->prepare('
-                INSERT INTO trip_rider_locations (team_id, trip_id, user_id, latitude, longitude, speed, bearing, accuracy, is_sharing, is_online, updated_at)
-                VALUES (:team_id, 0, :user_id, :lat, :lng, :speed, :bearing, :accuracy, :is_sharing, 1, NOW())
-            ');
-            $ins->execute([
-                'team_id' => $id,
-                'user_id' => $userId,
-                'lat' => $lat,
-                'lng' => $lng,
-                'speed' => $speed,
-                'bearing' => $bearing,
-                'accuracy' => $accuracy,
-                'is_sharing' => $isSharing
-            ]);
+        // Append GPS breadcrumb to trip_rider_location_history for Riding Behaviour analytics
+        if ($isSharing === 1) {
+            try {
+                $histStmt = $db->prepare('
+                    INSERT INTO trip_rider_location_history (trip_id, team_id, user_id, latitude, longitude, speed, bearing, accuracy, recorded_at)
+                    VALUES (:trip_id, :team_id, :user_id, :lat, :lng, :speed, :bearing, :accuracy, NOW())
+                ');
+                $histStmt->execute([
+                    'trip_id' => $id,
+                    'team_id' => $id,
+                    'user_id' => $userId,
+                    'lat' => $lat,
+                    'lng' => $lng,
+                    'speed' => $speed,
+                    'bearing' => $bearing,
+                    'accuracy' => $accuracy
+                ]);
+            } catch (\Throwable $ignored) {}
         }
 
         Response::success(null, 'Live location updated successfully');
@@ -621,17 +804,38 @@ class TeamController {
      * Get live locations of all team members actively sharing location.
      */
     public function getLiveLocations(int $id): void {
-        $user = AuthMiddleware::authenticate(true);
-        $currentUserId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $currentUserId = (int)$user['id'];
 
         $db = Database::getConnection();
 
-        $stmt = $db->prepare('SELECT id, name, destination, starting_point, meeting_point, meeting_point_lat, meeting_point_lng FROM teams WHERE id = :id LIMIT 1');
+        $stmt = $db->prepare('SELECT id, leader_id, name, destination, starting_point, meeting_point, meeting_point_lat, meeting_point_lng FROM teams WHERE id = :id LIMIT 1');
         $stmt->execute(['id' => $id]);
         $team = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$team) {
             Response::error('Team not found', 404);
+            return;
+        }
+
+        // Verify membership (leader, approved team_member, or accepted connection on this team)
+        $isAuthorized = ((int)$team['leader_id'] === $currentUserId);
+        if (!$isAuthorized) {
+            $memChk = $db->prepare('SELECT id FROM team_members WHERE team_id = :tid AND user_id = :uid AND status = "approved" LIMIT 1');
+            $memChk->execute(['tid' => $id, 'uid' => $currentUserId]);
+            if ($memChk->fetch()) {
+                $isAuthorized = true;
+            }
+        }
+        if (!$isAuthorized) {
+            $reqChk = $db->prepare('SELECT id FROM rider_connection_requests WHERE team_id = :tid AND (sender_id = :u1 OR receiver_id = :u2) AND status = "accepted" LIMIT 1');
+            $reqChk->execute(['tid' => $id, 'u1' => $currentUserId, 'u2' => $currentUserId]);
+            if ($reqChk->fetch()) {
+                $isAuthorized = true;
+            }
+        }
+        if (!$isAuthorized) {
+            Response::error('Unauthorized: You are not an approved member of this team.', 403);
             return;
         }
 
@@ -646,18 +850,29 @@ class TeamController {
                 CAST(l.bearing AS FLOAT) AS bearing,
                 CAST(l.accuracy AS FLOAT) AS accuracy,
                 CAST(l.is_sharing AS UNSIGNED) = 1 AS is_sharing,
-                (TIMESTAMPDIFF(SECOND, l.updated_at, NOW()) < 90 AND l.is_online = 1) AS is_online,
+                (TIMESTAMPDIFF(SECOND, l.updated_at, NOW()) <= 30 AND l.is_online = 1) AS is_online,
                 l.updated_at,
                 TIMESTAMPDIFF(SECOND, l.updated_at, NOW()) AS updated_seconds_ago
             FROM trip_rider_locations l
             JOIN users u ON l.user_id = u.id
-            WHERE l.team_id = :team_id AND l.user_id != :current_user_id AND l.is_sharing = 1
+            WHERE (l.team_id = :team_id OR l.trip_id = :trip_id)
+              AND l.is_sharing = 1
+              AND l.updated_at >= NOW() - INTERVAL 300 SECOND
+            ORDER BY l.updated_at DESC, l.id DESC
         ");
         $riderStmt->execute([
             'team_id' => $id,
-            'current_user_id' => $currentUserId
+            'trip_id' => $id
         ]);
-        $riders = $riderStmt->fetchAll(PDO::FETCH_ASSOC);
+        $rawRiders = $riderStmt->fetchAll(PDO::FETCH_ASSOC);
+        $ridersById = [];
+        foreach ($rawRiders as $row) {
+            $uid = (int)$row['user_id'];
+            if (!isset($ridersById[$uid])) {
+                $ridersById[$uid] = $row;
+            }
+        }
+        $riders = array_values($ridersById);
 
         $formattedRiders = array_map(function($r) {
             return [
@@ -676,14 +891,24 @@ class TeamController {
             ];
         }, $riders);
 
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $cleanDest = $geocoding->sanitizePlaceLabel((string)$team['destination'], \RouteMate\Services\GeocodingService::UNAVAILABLE_DEST_FALLBACK);
+        $cleanStart = $geocoding->sanitizePlaceLabel((string)$team['starting_point'], \RouteMate\Services\GeocodingService::UNAVAILABLE_START_FALLBACK);
+        $mpLat = $team['meeting_point_lat'] !== null ? (float)$team['meeting_point_lat'] : null;
+        $mpLng = $team['meeting_point_lng'] !== null ? (float)$team['meeting_point_lng'] : null;
+        $rawMp = trim((string)($team['meeting_point'] ?? ''));
+        $cleanMp = ($rawMp !== '' && !$geocoding->isRawCoordinateOrId($rawMp))
+            ? $rawMp
+            : (($mpLat !== null && $mpLng !== null) ? ($geocoding->reverseGeocode($mpLat, $mpLng) ?: $cleanStart) : $cleanStart);
+
         Response::success([
             'team_id' => (int)$team['id'],
             'team_name' => (string)$team['name'],
-            'destination' => (string)$team['destination'],
-            'starting_point' => (string)$team['starting_point'],
-            'meeting_point' => (string)($team['meeting_point'] ?? ''),
-            'meeting_point_lat' => $team['meeting_point_lat'] !== null ? (float)$team['meeting_point_lat'] : null,
-            'meeting_point_lng' => $team['meeting_point_lng'] !== null ? (float)$team['meeting_point_lng'] : null,
+            'destination' => $cleanDest,
+            'starting_point' => $cleanStart,
+            'meeting_point' => $cleanMp,
+            'meeting_point_lat' => $mpLat,
+            'meeting_point_lng' => $mpLng,
             'riders' => $formattedRiders
         ], 'Live locations retrieved');
     }
@@ -692,12 +917,12 @@ class TeamController {
      * POST /api/teams/{id}/location-sharing/stop
      */
     public function stopLocationSharing(int $id): void {
-        $user = AuthMiddleware::authenticate(true);
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $db = Database::getConnection();
-        $stmt = $db->prepare('UPDATE trip_rider_locations SET is_sharing = 0, is_online = 0, updated_at = NOW() WHERE team_id = :team_id AND user_id = :user_id');
-        $stmt->execute(['team_id' => $id, 'user_id' => $userId]);
+        $stmt = $db->prepare('UPDATE trip_rider_locations SET is_sharing = 0, is_online = 0, updated_at = NOW() WHERE (team_id = :team_id OR trip_id = :trip_id) AND user_id = :user_id');
+        $stmt->execute(['team_id' => $id, 'trip_id' => $id, 'user_id' => $userId]);
 
         Response::success(null, 'Location sharing stopped');
     }
@@ -728,8 +953,8 @@ class TeamController {
             $del = $db->prepare('DELETE FROM team_members WHERE team_id = :team_id AND user_id = :user_id');
             $del->execute(['team_id' => $id, 'user_id' => $userId]);
 
-            $stopLoc = $db->prepare('UPDATE trip_rider_locations SET is_sharing = 0, is_online = 0 WHERE trip_id = :trip_id AND user_id = :user_id');
-            $stopLoc->execute(['trip_id' => $id, 'user_id' => $userId]);
+            $stopLoc = $db->prepare('UPDATE trip_rider_locations SET is_sharing = 0, is_online = 0 WHERE (trip_id = :tid1 OR team_id = :tid2) AND user_id = :user_id');
+            $stopLoc->execute(['tid1' => $id, 'tid2' => $id, 'user_id' => $userId]);
 
             $updReq = $db->prepare('UPDATE rider_connection_requests SET status = "cancelled" WHERE team_id = :team_id AND (sender_id = :u1 OR receiver_id = :u2) AND status = "accepted"');
             $updReq->execute(['team_id' => $id, 'u1' => $userId, 'u2' => $userId]);

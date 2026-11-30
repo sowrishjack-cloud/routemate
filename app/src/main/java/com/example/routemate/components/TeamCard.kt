@@ -37,6 +37,7 @@ fun TeamCard(
     onOpenBudget: ((Team) -> Unit)? = null,
     isJoinLoading: Boolean = false,
     isRequested: Boolean = false,
+    isMember: Boolean = false,
     isOwnTeam: Boolean = false
 ) {
     val isDark = AppSettingsState.isDarkMode
@@ -99,10 +100,17 @@ fun TeamCard(
                             )
                         }
                     }
+                    val cleanRoute = com.example.routemate.utils.LocationDisplayFormatter.formatRoute(
+                        team.startingPoint,
+                        team.destination,
+                        team.route
+                    )
                     Text(
-                        "${team.dates ?: "Upcoming"} • ${team.route ?: "Scenic Highway"}",
+                        "${team.dates ?: "Upcoming"} • $cleanRoute",
                         color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
             }
@@ -156,16 +164,17 @@ fun TeamCard(
                         onClick = {
                             onJoinTeam?.invoke(team)
                         },
-                        enabled = !isJoinLoading && !isOwnTeam && !isRequested && team.members < team.target,
+                        enabled = !isJoinLoading && !isOwnTeam && !isMember && !isRequested && team.members < team.target,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = when {
+                                isMember -> AccentGreen
                                 isRequested -> AccentGreen
                                 isOwnTeam -> Color(0xFF475569)
                                 else -> if (isDark) Cyan else OceanBlue
                             },
-                            contentColor = if (isRequested || isOwnTeam) Color.White else (if (isDark) DeepNavy else Color.White)
+                            contentColor = if (isMember || isRequested || isOwnTeam) Color.White else (if (isDark) DeepNavy else Color.White)
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -178,7 +187,7 @@ fun TeamCard(
                         } else {
                             Icon(
                                 imageVector = when {
-                                    isRequested -> Icons.Default.Check
+                                    isMember || isRequested -> Icons.Default.Check
                                     isOwnTeam -> Icons.Default.Verified
                                     else -> Icons.Default.GroupAdd
                                 },
@@ -189,6 +198,7 @@ fun TeamCard(
                             Text(
                                 when {
                                     isOwnTeam -> "Your Team"
+                                    isMember -> "Joined ✓"
                                     team.members >= team.target -> "Full"
                                     isRequested -> "Requested"
                                     else -> "Join Team"

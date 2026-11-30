@@ -30,5 +30,15 @@ class Response {
         }
         self::json($response, $statusCode);
     }
+
+    /**
+     * Logs detailed exception internally while hiding raw SQL/system details when APP_DEBUG is disabled.
+     */
+    public static function serverError(string $publicMessage, \Throwable $e, int $statusCode = 500): void {
+        error_log($publicMessage . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+        $debug = filter_var($_ENV['APP_DEBUG'] ?? getenv('APP_DEBUG') ?: false, FILTER_VALIDATE_BOOLEAN);
+        $msg = $debug ? ($publicMessage . ': ' . $e->getMessage()) : $publicMessage;
+        self::error($msg, $statusCode);
+    }
 }
 

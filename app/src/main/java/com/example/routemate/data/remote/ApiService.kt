@@ -1,5 +1,7 @@
 package com.example.routemate.data.remote
 
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.http.*
 
 interface ApiService {
@@ -26,7 +28,7 @@ interface ApiService {
     suspend fun getProfile(): ApiResponse<ProfileDto>
 
     @PUT("profile")
-    suspend fun updateProfile(@Body profile: ProfileDto): ApiResponse<Unit>
+    suspend fun updateProfile(@Body profile: ProfileDto): ApiResponse<ProfileDto>
 
     @POST("profile/photo")
     suspend fun uploadProfilePhoto(@Body request: UploadPhotoRequest): ApiResponse<UploadPhotoResponseDto>
@@ -52,6 +54,9 @@ interface ApiService {
 
     @GET("teams/{id}")
     suspend fun getTeamDetails(@Path("id") id: String): ApiResponse<TeamDto>
+
+    @GET("teams/{id}/members")
+    suspend fun getTeamMembers(@Path("id") id: String): ApiResponse<TeamMembersResponseDto>
 
     @POST("teams")
     suspend fun createTeam(@Body request: CreateTeamRequest): ApiResponse<TeamDto>
@@ -155,11 +160,47 @@ interface ApiService {
     suspend fun getBudgetSummary(@Path("id") teamId: Int): ApiResponse<BudgetSummaryDto>
 
     // --- RIDER VERIFICATION ---
+    @Multipart
+    @POST("verification/upload-document")
+    suspend fun uploadVerificationDocument(
+        @Part("doc_slot") docSlot: RequestBody,
+        @Part("document_type") documentType: RequestBody,
+        @Part file: MultipartBody.Part
+    ): ApiResponse<VerificationDocumentDto>
+
+    @DELETE("verification/documents/{id}")
+    suspend fun deleteVerificationDocument(
+        @Path("id") documentId: Int
+    ): ApiResponse<Map<String, Any>>
+
     @POST("verification/submit")
     suspend fun submitVerification(@Body request: SubmitVerificationRequest): ApiResponse<VerificationStatusDto>
 
+    @Multipart
+    @POST("verification/submit")
+    suspend fun submitVerificationMultipart(
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+        @Part files: List<MultipartBody.Part>
+    ): ApiResponse<VerificationStatusDto>
+
     @GET("verification/status")
     suspend fun getVerificationStatus(): ApiResponse<VerificationStatusDto>
+
+    @GET("admin/verifications")
+    suspend fun getAdminVerifications(
+        @Query("status") status: String = "pending"
+    ): ApiResponse<AdminVerificationsResponseDto>
+
+    @POST("admin/verifications/{id}/approve")
+    suspend fun approveAdminVerification(
+        @Path("id") id: Int
+    ): ApiResponse<Map<String, Any>>
+
+    @POST("admin/verifications/{id}/reject")
+    suspend fun rejectAdminVerification(
+        @Path("id") id: Int,
+        @Body request: AdminRejectRequest
+    ): ApiResponse<Map<String, Any>>
 
     // --- RATINGS & REVIEWS ---
     @POST("reviews")
@@ -270,9 +311,56 @@ interface ApiService {
         @Path("id") teamId: Int
     ): ApiResponse<LiveTripLocationsResponseDto>
 
-    // --- AI MOTORCYCLE TRAVEL ASSISTANT ---
-    @POST("ai/ask")
-    suspend fun askAi(@Body request: AiAskRequest): ApiResponse<AiAskResponseData>
+    // --- AI TRIP PLANNER & ROUTE INTELLIGENCE ---
+    @GET("ai/intelligence/compatibility")
+    suspend fun getAiCompatibility(
+        @Query("destination") destination: String? = null,
+        @Query("travel_date") travelDate: String? = null,
+        @Query("budget") budget: Double? = null
+    ): ApiResponse<LearnedCompatibilityResponseDto>
+
+    @GET("ai/intelligence/best-time")
+    suspend fun getBestTimeToRide(
+        @Query("destination") destination: String
+    ): ApiResponse<BestTimePredictionDto>
+
+    @POST("ai/intelligence/cost-prediction")
+    suspend fun predictTripCost(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<TripCostPredictionDto>
+
+    @GET("ai/intelligence/behaviour-score")
+    suspend fun getRidingBehaviourScore(
+        @Query("trip_id") tripId: Int? = null
+    ): ApiResponse<RidingBehaviourScoreDto>
+
+    @POST("ai/intelligence/auto-team")
+    suspend fun getAutoTeamRecommendations(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<AutoTeamBuilderResponseDto>
+
+    @GET("ai/intelligence/trust-score/{userId}")
+    suspend fun getRiderTrustScore(
+        @Path("userId") userId: Int
+    ): ApiResponse<RiderTrustProfileDto>
+
+    @GET("ai/intelligence/moderation")
+    suspend fun getModerationDashboard(): ApiResponse<ModerationDashboardDto>
+
+    @POST("ai/intelligence/moderation/review")
+    suspend fun submitModerationReviewDecision(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<Map<String, Any>>
+
+    @POST("ai/intelligence/moderation/profile")
+    suspend fun submitModerationProfileDecision(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<Map<String, Any>>
+
+    @GET("ai/intelligence/meeting-point-prediction/{tripId}")
+    suspend fun getMeetingPointPrediction(
+        @Path("tripId") tripId: Int
+    ): ApiResponse<MeetingPointPredictionResponseDto>
 
     @POST("ai/plan-trip")
     suspend fun planAiTrip(@Body request: TripPlanRequest): ApiResponse<GeneratedTripPlanDto>

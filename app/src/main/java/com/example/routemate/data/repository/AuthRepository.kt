@@ -16,7 +16,8 @@ class AuthRepository(private val sessionManager: SessionManager) {
                     userId = data.user.id,
                     email = data.user.email,
                     name = data.user.fullName,
-                    city = data.user.cityState
+                    city = data.user.cityState,
+                    profileCompleted = data.user.profileCompleted
                 )
                 NetworkStateHolder.markOnline()
                 Result.success(data.user)
@@ -24,35 +25,20 @@ class AuthRepository(private val sessionManager: SessionManager) {
                 Result.failure(Exception(response.message ?: "Invalid email or password."))
             }
         } catch (e: Exception) {
-            val msg = e.localizedMessage ?: e.message ?: ""
-            if (msg.contains("401") || msg.contains("Unauthorized", ignoreCase = true)) {
-                Result.failure(Exception("Invalid email or password. If you haven't created an account yet, tap 'Create a new account' below to register."))
+            val serverMessage = extractErrorMessage(e)
+            val msg = serverMessage ?: e.localizedMessage ?: e.message ?: "Login failed"
+            if (e is retrofit2.HttpException && e.code() == 401) {
+                Result.failure(Exception(serverMessage ?: "Invalid email or password. If you haven't created an account yet, tap 'Create a new account' below to register."))
+            } else if (e is java.io.IOException) {
+                NetworkStateHolder.markOffline("Cannot reach RouteMate backend server")
+                Result.failure(Exception("Cannot reach backend server (${e.localizedMessage ?: "network error"}). Ensure Wi-Fi and XAMPP Apache/MySQL are running."))
             } else {
-                // Local session fallback if backend server is unreachable or offline
-                val namePart = cleanEmail.substringBefore("@").replace(".", " ").replace("_", " ")
-                val cleanName = if (namePart.isNotBlank()) {
-                    namePart.split(" ").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
-                } else {
-                    "Rider"
-                }
-
-                val userHash = cleanEmail.hashCode().let { if (it < 0) -it else it }
-                val newUserId = (userHash % 1000) + 10
-
-                sessionManager.saveAuth(
-                    token = "local_jwt_token_$cleanEmail",
-                    userId = newUserId,
-                    email = cleanEmail,
-                    name = cleanName
-                )
-                NetworkStateHolder.markOffline("Local session created for $cleanEmail")
-                Result.success(UserDto(newUserId, cleanEmail, cleanName, "+91 98765 00000", 25, "Local City"))
+                Result.failure(Exception(msg))
             }
         }
     }
 
     suspend fun register(email: String, password: String, fullName: String, phone: String?, city: String?): Result<UserDto> {
-        val cleanEmail = email.trim().lowercase()
         return try {
             val apiService = RetrofitClient.getApiService()
             val response = apiService.register(RegisterRequest(email.trim(), password.trim(), fullName.trim(), phone, city))
@@ -63,7 +49,8 @@ class AuthRepository(private val sessionManager: SessionManager) {
                     userId = data.user.id,
                     email = data.user.email,
                     name = data.user.fullName,
-                    city = data.user.cityState
+                    city = data.user.cityState,
+                    profileCompleted = data.user.profileCompleted
                 )
                 NetworkStateHolder.markOnline()
                 Result.success(data.user)
@@ -71,18 +58,28 @@ class AuthRepository(private val sessionManager: SessionManager) {
                 Result.failure(Exception(response.message ?: "Registration failed"))
             }
         } catch (e: Exception) {
-            // Local fallback session if backend is unreachable
-            val userHash = cleanEmail.hashCode().let { if (it < 0) -it else it }
-            val newUserId = (userHash % 1000) + 10
-            sessionManager.saveAuth(
-                token = "local_jwt_token_$cleanEmail",
-                userId = newUserId,
-                email = cleanEmail,
-                name = fullName.trim()
-            )
-            NetworkStateHolder.markOffline("Registered in local mode")
-            Result.success(UserDto(newUserId, cleanEmail, fullName.trim(), phone ?: "+91 98765 00000", 25, city ?: "Local City"))
+            val serverMessage = extractErrorMessage(e)
+            if (e is java.io.IOException) {
+                NetworkStateHolder.markOffline("Cannot reach RouteMate backend server")
+                Result.failure(Exception("Cannot reach backend server (${e.localizedMessage ?: "network error"}). Ensure Wi-Fi and XAMPP Apache/MySQL are running."))
+            } else {
+                Result.failure(Exception(serverMessage ?: e.localizedMessage ?: "Registration failed"))
+            }
         }
+    }
+
+    private fun extractErrorMessage(e: Exception): String? {
+        if (e is retrofit2.HttpException) {
+            return try {
+                val errBody = e.response()?.errorBody()?.string()
+                if (!errBody.isNullOrBlank()) {
+                    org.json.JSONObject(errBody).optString("message", "").takeIf { it.isNotBlank() }
+                } else null
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        return null
     }
 
     fun logout() {

@@ -1,5 +1,5 @@
 -- Migration 010: Create AI feedback table for message ratings
-USE routemate_db;
+-- Uses active connection database.
 
 CREATE TABLE IF NOT EXISTS ai_feedback (
     id INT(11) AUTO_INCREMENT PRIMARY KEY,

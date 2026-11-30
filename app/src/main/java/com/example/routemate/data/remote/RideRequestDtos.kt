@@ -145,6 +145,7 @@ data class RideConnectionDto(
     @SerializedName("budget") val budget: Int = 0,
     @SerializedName("connected_since") val connectedSince: String = "",
     @SerializedName("team_id") val teamId: Int? = null,
+    @SerializedName("trip_id") val tripId: Int? = null,
     @SerializedName("team_name") val teamName: String? = null,
     @SerializedName("meeting_point") val meetingPoint: String? = null,
     @SerializedName("meeting_point_lat") val meetingPointLat: Double? = null,
@@ -172,6 +173,7 @@ data class RideConnectionDto(
     val travel_date: String get() = travelDate
     val connected_since: String get() = connectedSince
     val team_id: Int? get() = teamId
+    val trip_id: Int? get() = tripId
     val team_name: String? get() = teamName
     val meeting_point: String? get() = meetingPoint
     val meeting_point_lat: Double? get() = meetingPointLat
@@ -183,6 +185,7 @@ data class RideConnectionDto(
 
 data class MeetingPointResponseDto(
     @SerializedName("team_id") val teamId: Int? = null,
+    @SerializedName("trip_id") val tripId: Int? = null,
     @SerializedName("team_name") val teamName: String? = null,
     @SerializedName("meeting_point") val meetingPoint: String = "",
     @SerializedName("latitude") val latitude: Double? = null,

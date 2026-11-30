@@ -103,10 +103,13 @@ fun RiderCard(
                                 modifier = Modifier.size(11.dp)
                             )
                             Text(
-                                text = "From: ${rider.startingPoint ?: "Chennai"}",
+                                text = "From: ${com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(rider.startingPoint, "Starting location unavailable")}",
                                 color = Color.White,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp)
                             )
                         }
                     }
@@ -119,11 +122,13 @@ fun RiderCard(
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = rider.destination ?: "Scenic Route",
+                        text = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(rider.destination, "Scenic Route"),
                         color = Color.White,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.3.sp
+                        letterSpacing = 0.3.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(2.dp))
                     Row(
@@ -184,6 +189,22 @@ fun RiderCard(
                             fontSize = 12.sp,
                             color = if (isDark) DarkTextSecondary else Color.Gray
                         )
+                        rider.trustScore?.let { ts ->
+                            val tagStr = if (rider.trustTags.isNotEmpty()) " • ${rider.trustTags.first()}" else ""
+                            Surface(
+                                color = if (ts >= 75) Color(0xFF168568).copy(alpha = 0.14f) else Color(0xFFD97706).copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Trust $ts/100$tagStr",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (ts >= 75) Color(0xFF168568) else Color(0xFFD97706),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
 
                     Text(

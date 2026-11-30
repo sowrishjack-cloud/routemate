@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
@@ -31,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +40,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.routemate.BuildConfig
 import com.example.routemate.data.remote.*
@@ -49,13 +50,13 @@ import com.example.routemate.services.LiveLocationHolder
 import com.example.routemate.services.RiderGpsData
 import com.example.routemate.services.RiderLocationService
 import com.example.routemate.ui.theme.*
+import com.example.routemate.utils.GpsActivationHelper
 import com.example.routemate.utils.MotorcycleMarkerHelper
 import com.example.routemate.utils.RiderMarkerType
 import com.example.routemate.utils.RouteConvergenceEngine
 import com.example.routemate.viewmodel.LiveNavigationViewModel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.maplibre.android.annotations.MarkerOptions
-import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -63,14 +64,17 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import kotlin.math.abs
 
 enum class MapCameraMode {
     FOLLOW_RIDER,
@@ -99,8 +103,8 @@ fun FullNavigationScreen(
     val navViewModel: LiveNavigationViewModel = viewModel()
     val uiState by navViewModel.uiState.collectAsState()
 
-    val currentUserId = remember {
-        SessionManager.getInstanceOrNull()?.getUserId() ?: 1
+    val currentUserId = remember(context) {
+        SessionManager.getInstance(context).getUserId()
     }
 
     val gpsData by LiveLocationHolder.locationFlow.collectAsState()
@@ -117,15 +121,21 @@ fun FullNavigationScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var isGpsProviderEnabled by remember {
+        mutableStateOf(GpsActivationHelper.isGpsEnabled(context))
+    }
+    var lastAutoFittedSignature by remember { mutableStateOf("") }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasPermission = granted
+        isGpsProviderEnabled = GpsActivationHelper.isGpsEnabled(context)
         if (granted) safeStartLocationService(context, tripId)
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(tripId, hasPermission) {
+        isGpsProviderEnabled = GpsActivationHelper.isGpsEnabled(context)
         if (!hasPermission) {
             permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
         } else {
@@ -148,12 +158,18 @@ fun FullNavigationScreen(
     }
 
     LaunchedEffect(gpsData) {
+        isGpsProviderEnabled = GpsActivationHelper.isGpsEnabled(context)
         navViewModel.onGpsUpdated(gpsData)
     }
 
-    // Re-fit camera when active route, phase, or rider count changes (unless user manually panned)
-    LaunchedEffect(uiState.activeRoute, uiState.tripPhase, uiState.riderProgressList.size) {
-        if (cameraMode == MapCameraMode.VIEW_FULL_ROUTE) {
+    // Re-fit camera ONLY once when route/phase initially loads in VIEW_FULL_ROUTE mode (never on zoom or rider polls)
+    val routeFitSignature = "${tripId}_${uiState.tripPhase.name}_${uiState.activeRoute?.coordinates?.size ?: 0}"
+    LaunchedEffect(routeFitSignature) {
+        if (cameraMode == MapCameraMode.VIEW_FULL_ROUTE &&
+            (uiState.activeRoute?.coordinates?.isNotEmpty() == true) &&
+            routeFitSignature != lastAutoFittedSignature
+        ) {
+            lastAutoFittedSignature = routeFitSignature
             triggerFitCameraCounter++
         }
     }
@@ -265,13 +281,32 @@ fun FullNavigationScreen(
                                     val riderCount = uiState.totalTrackedRiders
                                     Text(
                                         when {
-                                            !hasPermission -> "PERMISSION DENIED"
-                                            !gpsData.isGpsActive -> "NO GPS FIX • $riderCount Riders"
+                                            !hasPermission -> "GPS PERMISSION DENIED • Tap"
+                                            !isGpsProviderEnabled && !gpsData.isGpsActive -> "GPS DISABLED • Enable"
+                                            uiState.isAuthError -> "SESSION EXPIRED • $riderCount Riders"
+                                            uiState.isSyncOffline -> "RECONNECTING • $riderCount Riders"
+                                            !gpsData.isGpsActive -> "SEARCHING GPS • $riderCount Riders"
                                             else -> "LIVE GPS • $riderCount Riders"
                                         },
                                         fontSize = 11.sp,
-                                        color = if (gpsData.isGpsActive) Cyan else Color(0xFFFCA5A5),
-                                        fontWeight = FontWeight.Bold
+                                        color = when {
+                                            !hasPermission || !isGpsProviderEnabled || uiState.isAuthError -> Color(0xFFFCA5A5)
+                                            uiState.isSyncOffline -> Color(0xFFFBBF24)
+                                            gpsData.isGpsActive -> Cyan
+                                            else -> Color(0xFFFCA5A5)
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable {
+                                            when {
+                                                !hasPermission -> permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                                                !isGpsProviderEnabled && !gpsData.isGpsActive -> {
+                                                    try {
+                                                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                                    } catch (_: Throwable) {}
+                                                }
+                                                else -> navViewModel.toggleDebugOverlay()
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -280,13 +315,14 @@ fun FullNavigationScreen(
                         Button(
                             onClick = {
                                 if (isSharingActive) {
-                                    scope.launch { liveRepository.stopSharing(tripId) }
+                                    navViewModel.setSharingActive(false)
                                     val stopIntent = Intent(context, RiderLocationService::class.java).apply {
                                         action = RiderLocationService.ACTION_STOP_SERVICE
                                     }
                                     context.startService(stopIntent)
                                     isSharingActive = false
                                 } else {
+                                    navViewModel.setSharingActive(true)
                                     safeStartLocationService(context, tripId)
                                     isSharingActive = true
                                 }
@@ -344,8 +380,9 @@ fun FullNavigationScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 uiState.riderProgressList.forEach { r ->
+                                    val distStr = if (r.distanceToMeetingPoint > 1000) String.format("%.1f km", r.distanceToMeetingPoint / 1000.0) else "${r.distanceToMeetingPoint.toInt()} m"
                                     Text(
-                                        "• ${r.name} (#${r.riderId}): ${r.state.name}, ${r.lastUpdate}, ${r.distanceToMeetingPoint.toInt()}m",
+                                        "• ${r.name}: ${r.state.name} • ${r.lastUpdate} • $distStr",
                                         color = Color.White,
                                         fontSize = 10.sp
                                     )
@@ -375,6 +412,27 @@ fun FullNavigationScreen(
 
                     mpState.error?.let { err ->
                         Text(err, color = Color(0xFFFCA5A5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    uiState.syncErrorMessage?.let { syncErr ->
+                        Surface(
+                            color = if (uiState.isAuthError) Color(0xFF991B1B).copy(alpha = 0.85f) else Color(0xFF78350F).copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.isAuthError) Icons.Default.Lock else Icons.Default.WifiOff,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(syncErr, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                     uiState.statusBannerMessage?.let { msg ->
                         Row(
@@ -412,18 +470,46 @@ fun FullNavigationScreen(
             ) {
                 cameraMode = MapCameraMode.FOLLOW_RIDER
                 if (gpsData.latitude != 0.0) {
-                    activeMapInstance?.animateCamera(
-                        CameraUpdateFactory.newLatLngZoom(LatLng(gpsData.latitude, gpsData.longitude), 15.5)
+                    val map = activeMapInstance
+                    val desiredZoom = if (map != null && map.cameraPosition.zoom >= 12.5) map.cameraPosition.zoom else 15.5
+                    map?.animateCamera(
+                        CameraUpdateFactory.newLatLngZoom(LatLng(gpsData.latitude, gpsData.longitude), desiredZoom),
+                        300
                     )
                 }
             }
             NavMapButton(icon = Icons.Default.Add, description = "Zoom In") {
-                cameraMode = MapCameraMode.FREE_EXPLORE
-                activeMapInstance?.animateCamera(CameraUpdateFactory.zoomIn())
+                activeMapInstance?.let { map ->
+                    val targetZoom = (map.cameraPosition.zoom + 1.0).coerceAtMost(20.0)
+                    map.animateCamera(CameraUpdateFactory.zoomTo(targetZoom), 220)
+                }
             }
             NavMapButton(icon = Icons.Default.Remove, description = "Zoom Out") {
-                cameraMode = MapCameraMode.FREE_EXPLORE
-                activeMapInstance?.animateCamera(CameraUpdateFactory.zoomOut())
+                activeMapInstance?.let { map ->
+                    val targetZoom = (map.cameraPosition.zoom - 1.0).coerceAtLeast(3.0)
+                    map.animateCamera(CameraUpdateFactory.zoomTo(targetZoom), 220)
+                }
+            }
+            NavMapButton(
+                icon = Icons.Default.Explore,
+                description = "Map Orientation Control",
+                tint = Cyan
+            ) {
+                activeMapInstance?.let { map ->
+                    val pos = map.cameraPosition
+                    val resetToNorth = abs(pos.bearing) > 5.0 || pos.tilt > 5.0
+                    val nextBearing = if (resetToNorth) 0.0 else gpsData.bearing.toDouble()
+                    val nextTilt = if (resetToNorth) 0.0 else 38.0
+                    map.animateCamera(
+                        CameraUpdateFactory.newCameraPosition(
+                            CameraPosition.Builder(pos)
+                                .bearing(nextBearing)
+                                .tilt(nextTilt)
+                                .build()
+                        ),
+                        300
+                    )
+                }
             }
             NavMapButton(
                 icon = Icons.Default.Map,
@@ -463,24 +549,44 @@ fun FullNavigationScreen(
         if (uiState.routeError != null && !uiState.isLoadingRoute && !uiState.isTransitioningPhase) {
             Surface(
                 color = Color(0xFF7F1D1D).copy(alpha = 0.95f),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, Color(0xFFEF4444)),
-                modifier = Modifier.align(Alignment.Center).padding(24.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 110.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
-                    Text(uiState.routeError ?: "Route calculation failed.", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = uiState.routeError ?: "Route calculation failed.",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Button(
                         onClick = { navViewModel.refreshActiveRoute() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Retry Route", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(12.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Retry", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -672,7 +778,17 @@ fun FullNavigationScreen(
                     }
 
                     Button(
-                        onClick = onExitNavigation,
+                        onClick = {
+                            navViewModel.setSharingActive(false)
+                            try {
+                                context.startService(
+                                    Intent(context, RiderLocationService::class.java).apply {
+                                        action = RiderLocationService.ACTION_STOP_SERVICE
+                                    }
+                                )
+                            } catch (_: Throwable) {}
+                            onExitNavigation()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
@@ -1146,6 +1262,29 @@ private fun NavMapButton(icon: ImageVector, description: String, tint: Color = C
     }
 }
 
+private const val SRC_ALT_ROUTE = "nav-alt-route-source"
+private const val LYR_ALT_CASING = "nav-alt-route-casing"
+private const val LYR_ALT_LINE = "nav-alt-route-layer"
+
+private const val SRC_MAIN_ROUTE = "nav-main-route-source"
+private const val LYR_MAIN_CASING = "nav-main-route-casing"
+private const val LYR_MAIN_LINE = "nav-main-route-layer"
+
+private const val SRC_COMPLETED_ROUTE = "nav-completed-route-source"
+private const val LYR_COMPLETED_LINE = "nav-completed-route-layer"
+
+private const val SRC_TRAVELLED_SEG = "nav-travelled-seg-source"
+private const val LYR_TRAVELLED_LINE = "nav-travelled-seg-layer"
+
+private const val SRC_WAYPOINTS = "nav-waypoints-source"
+private const val LYR_WAYPOINTS = "nav-waypoints-layer"
+
+private const val SRC_PARTNER_RIDERS = "nav-partners-source"
+private const val LYR_PARTNER_RIDERS = "nav-partners-layer"
+
+private const val SRC_SELF_RIDER = "nav-self-rider-source"
+private const val LYR_SELF_RIDER = "nav-self-rider-layer"
+
 @Composable
 private fun MapLibreNavView(
     startCoords: CoordinatesDto?,
@@ -1173,8 +1312,12 @@ private fun MapLibreNavView(
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var maplibreMapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
     var lastHandledFitCounter by remember { mutableIntStateOf(0) }
-    val markerCache = remember { mutableMapOf<String, org.maplibre.android.annotations.Marker>() }
-    val polylineCache = remember { mutableListOf<org.maplibre.android.annotations.Polyline>() }
+    var mapCameraBearing by remember { mutableFloatStateOf(0f) }
+
+    // Stable icon signature cache so style.addImage only reloads when name/speed/bearing/online changes
+    val imageSignatureCache = remember { mutableMapOf<String, String>() }
+    // Smoothed rider coordinates per key ("self" or "rider_<id>")
+    val displayedPositions = remember { mutableMapOf<String, LatLng>() }
     val latestLongPress by rememberUpdatedState(onMapLongPress)
     val latestMarkerTap by rememberUpdatedState(onMarkerTapped)
 
@@ -1196,13 +1339,13 @@ private fun MapLibreNavView(
         }
     }
 
+    // Update routes, waypoints & camera immediately when route/phase/camera changes
     LaunchedEffect(
         loadedStyle,
         phase1RiderRoutes,
         activeRouteGeometry,
         dimmedPhase2Geometry,
         meetingPoint,
-        riderProgressList,
         currentGps,
         cameraMode,
         triggerFitCounter,
@@ -1214,7 +1357,8 @@ private fun MapLibreNavView(
         if (style != null && map != null) {
             val shouldForceFit = (triggerFitCounter != lastHandledFitCounter)
             if (shouldForceFit) lastHandledFitCounter = triggerFitCounter
-            updateMapLayersAndCamera(
+            ensureNavStyleLayers(style)
+            updateRouteAndWaypointLayers(
                 mapboxMap = map,
                 mapView = mapView,
                 style = style,
@@ -1232,9 +1376,82 @@ private fun MapLibreNavView(
                 currentGps = currentGps,
                 cameraMode = cameraMode,
                 forceFit = shouldForceFit,
-                markerCache = markerCache,
-                polylineCache = polylineCache
+                imageSignatureCache = imageSignatureCache
             )
+        }
+    }
+
+    // Smoothly interpolate all 3D motorcycle markers across 3-second polls & GPS movements
+    LaunchedEffect(loadedStyle, riderProgressList, currentGps, mapCameraBearing) {
+        val style = loadedStyle ?: return@LaunchedEffect
+        val map = maplibreMapInstance ?: return@LaunchedEffect
+        ensureNavStyleLayers(style)
+
+        val targets = mutableMapOf<String, LatLng>()
+        if (currentGps.latitude != 0.0 && currentGps.longitude != 0.0) {
+            targets["self"] = LatLng(currentGps.latitude, currentGps.longitude)
+        }
+        riderProgressList
+            .filter { !it.isCurrentUser && it.lat != 0.0 && it.lng != 0.0 }
+            .forEach { r ->
+                targets["rider_${r.riderId}"] = LatLng(r.lat, r.lng)
+            }
+
+        val starts = mutableMapOf<String, LatLng>()
+        var needsInterpolation = false
+        for ((key, tgt) in targets) {
+            val prev = displayedPositions[key]
+            if (prev == null) {
+                starts[key] = tgt
+                displayedPositions[key] = tgt
+            } else {
+                val movedMeters = RouteConvergenceEngine.haversineMeters(
+                    prev.latitude, prev.longitude, tgt.latitude, tgt.longitude
+                )
+                if (movedMeters in 0.5..2000.0) {
+                    starts[key] = prev
+                    needsInterpolation = true
+                } else {
+                    starts[key] = tgt
+                    displayedPositions[key] = tgt
+                }
+            }
+        }
+        // Prune disconnected riders
+        displayedPositions.keys.retainAll(targets.keys)
+
+        val currentBearing = map.cameraPosition.bearing.toFloat()
+        if (!needsInterpolation) {
+            updateRiderSymbolLayers(
+                style = style,
+                riderProgressList = riderProgressList,
+                currentGps = currentGps,
+                displayedPositions = displayedPositions,
+                mapCameraBearing = currentBearing,
+                imageSignatureCache = imageSignatureCache
+            )
+        } else {
+            val steps = 10
+            for (step in 1..steps) {
+                if (!isActive) break
+                val t = step.toDouble() / steps.toDouble()
+                for ((key, tgt) in targets) {
+                    val s = starts[key] ?: tgt
+                    displayedPositions[key] = LatLng(
+                        s.latitude + (tgt.latitude - s.latitude) * t,
+                        s.longitude + (tgt.longitude - s.longitude) * t
+                    )
+                }
+                updateRiderSymbolLayers(
+                    style = style,
+                    riderProgressList = riderProgressList,
+                    currentGps = currentGps,
+                    displayedPositions = displayedPositions,
+                    mapCameraBearing = map.cameraPosition.bearing.toFloat(),
+                    imageSignatureCache = imageSignatureCache
+                )
+                kotlinx.coroutines.delay(45L)
+            }
         }
     }
 
@@ -1264,7 +1481,8 @@ private fun MapLibreNavView(
                             isTiltGesturesEnabled = true
                             isDoubleTapGesturesEnabled = true
                             isQuickZoomGesturesEnabled = true
-                            isCompassEnabled = false
+                            isCompassEnabled = true
+                            setCompassMargins(16, 260, 16, 16)
                             isAttributionEnabled = false
                             isLogoEnabled = false
                         }
@@ -1275,14 +1493,35 @@ private fun MapLibreNavView(
                             }
                         }
 
+                        mapboxMap.addOnCameraMoveListener {
+                            val b = mapboxMap.cameraPosition.bearing.toFloat()
+                            if (abs(b - mapCameraBearing) >= 10f) {
+                                mapCameraBearing = b
+                            }
+                        }
+
                         mapboxMap.addOnMapLongClickListener { latLng ->
                             latestLongPress(latLng.latitude, latLng.longitude)
                             true
                         }
 
-                        mapboxMap.setOnMarkerClickListener { marker ->
-                            latestMarkerTap(marker.title ?: "Marker", marker.snippet ?: "")
-                            true
+                        mapboxMap.addOnMapClickListener { latLng ->
+                            val screenPt = mapboxMap.projection.toScreenLocation(latLng)
+                            val hit = mapboxMap.queryRenderedFeatures(
+                                screenPt,
+                                LYR_SELF_RIDER,
+                                LYR_PARTNER_RIDERS,
+                                LYR_WAYPOINTS
+                            )
+                            val feature = hit.firstOrNull()
+                            if (feature != null) {
+                                val title = feature.getStringProperty("title") ?: "Marker"
+                                val snippet = feature.getStringProperty("snippet") ?: ""
+                                latestMarkerTap(title, snippet)
+                                true
+                            } else {
+                                false
+                            }
                         }
 
                         val initialCenter = if (startCoords != null && destCoords != null) {
@@ -1304,8 +1543,10 @@ private fun MapLibreNavView(
 
                         mapboxMap.setStyle(Style.Builder().fromUri(mapStyleUrl)) { style ->
                             loadedStyle = style
+                            imageSignatureCache.clear()
                             lastHandledFitCounter = triggerFitCounter
-                            updateMapLayersAndCamera(
+                            ensureNavStyleLayers(style)
+                            updateRouteAndWaypointLayers(
                                 mapboxMap = mapboxMap,
                                 mapView = mapView,
                                 style = style,
@@ -1323,8 +1564,15 @@ private fun MapLibreNavView(
                                 currentGps = currentGps,
                                 cameraMode = cameraMode,
                                 forceFit = true,
-                                markerCache = markerCache,
-                                polylineCache = polylineCache
+                                imageSignatureCache = imageSignatureCache
+                            )
+                            updateRiderSymbolLayers(
+                                style = style,
+                                riderProgressList = riderProgressList,
+                                currentGps = currentGps,
+                                displayedPositions = displayedPositions,
+                                mapCameraBearing = mapboxMap.cameraPosition.bearing.toFloat(),
+                                imageSignatureCache = imageSignatureCache
                             )
                         }
                     } catch (e: Throwable) {
@@ -1337,63 +1585,130 @@ private fun MapLibreNavView(
     )
 }
 
-private fun renderOrUpdateRouteLayer(
-    style: Style,
-    sourceId: String,
-    casingLayerId: String?,
-    lineLayerId: String,
-    points: List<List<Double>>,
-    routeColorHex: String,
-    casingColorHex: String? = null,
-    lineWidth: Float = 6.0f,
-    casingWidth: Float = 9.5f
-) {
+/**
+ * Ensures all route LineLayers and rider/waypoint SymbolLayers exist on the Style in deterministic z-order:
+ * Routes at bottom -> Waypoints -> Partner 3D Motorcycles -> Current User 3D Motorcycle at top.
+ * Every SymbolLayer has iconAllowOverlap=true, iconIgnorePlacement=true, and minZoom=0..maxZoom=24
+ * so markers never vanish during zoom, tilt, or rotation.
+ */
+private fun ensureNavStyleLayers(style: Style) {
     try {
-        val pointList = points.mapNotNull { if (it.size >= 2) Point.fromLngLat(it[0], it[1]) else null }
-        if (pointList.size < 2) {
-            style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
-            return
+        fun ensureGeoSource(id: String) {
+            if (style.getSourceAs<GeoJsonSource>(id) == null) {
+                style.addSource(GeoJsonSource(id, FeatureCollection.fromFeatures(emptyList())))
+            }
         }
 
-        val featureCollection = FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(pointList)))
-        val existingSource = style.getSourceAs<GeoJsonSource>(sourceId)
-        if (existingSource != null) {
-            existingSource.setGeoJson(featureCollection)
-        } else {
-            style.addSource(GeoJsonSource(sourceId, featureCollection))
+        fun ensureLineLayer(id: String, sourceId: String, colorHex: String, width: Float) {
+            if (style.getLayer(id) == null) {
+                style.addLayer(
+                    LineLayer(id, sourceId).apply {
+                        setProperties(
+                            PropertyFactory.lineColor(android.graphics.Color.parseColor(colorHex)),
+                            PropertyFactory.lineWidth(width),
+                            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                        )
+                    }
+                )
+            }
         }
 
-        if (casingLayerId != null && style.getLayer(casingLayerId) == null) {
-            style.addLayer(
-                LineLayer(casingLayerId, sourceId).apply {
-                    setProperties(
-                        PropertyFactory.lineColor(android.graphics.Color.parseColor(casingColorHex ?: "#082958")),
-                        PropertyFactory.lineWidth(casingWidth),
-                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-                    )
-                }
-            )
+        fun ensureSymbolLayer(id: String, sourceId: String, iconOffsetY: Float) {
+            if (style.getLayer(id) == null) {
+                style.addLayer(
+                    SymbolLayer(id, sourceId).apply {
+                        minZoom = 0f
+                        maxZoom = 24f
+                        setProperties(
+                            PropertyFactory.iconImage(Expression.get("icon_id")),
+                            PropertyFactory.iconAllowOverlap(true),
+                            PropertyFactory.iconIgnorePlacement(true),
+                            PropertyFactory.iconOptional(false),
+                            PropertyFactory.iconSize(1.0f),
+                            PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
+                            PropertyFactory.iconOffset(arrayOf(0f, iconOffsetY)),
+                            PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
+                            PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT)
+                        )
+                    }
+                )
+            }
         }
 
-        if (style.getLayer(lineLayerId) == null) {
-            style.addLayer(
-                LineLayer(lineLayerId, sourceId).apply {
-                    setProperties(
-                        PropertyFactory.lineColor(android.graphics.Color.parseColor(routeColorHex)),
-                        PropertyFactory.lineWidth(lineWidth),
-                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-                    )
-                }
-            )
-        }
+        listOf(
+            SRC_ALT_ROUTE, SRC_MAIN_ROUTE, SRC_COMPLETED_ROUTE, SRC_TRAVELLED_SEG,
+            SRC_WAYPOINTS, SRC_PARTNER_RIDERS, SRC_SELF_RIDER
+        ).forEach { ensureGeoSource(it) }
+
+        // Route colours:
+        // Alternative route: Soft Slate Blue (#8493A8) with subtle dark navy outline (#0B1E3D)
+        ensureLineLayer(LYR_ALT_CASING, SRC_ALT_ROUTE, "#0B1E3D", 7.5f)
+        ensureLineLayer(LYR_ALT_LINE, SRC_ALT_ROUTE, "#8493A8", 4.5f)
+
+        // Main planned route: Deep Royal Blue (#2563EB) with subtle dark navy outline (#0B1E3D)
+        ensureLineLayer(LYR_MAIN_CASING, SRC_MAIN_ROUTE, "#0B1E3D", 10.0f)
+        ensureLineLayer(LYR_MAIN_LINE, SRC_MAIN_ROUTE, "#2563EB", 6.0f)
+
+        // Completed route: Muted Teal (#0F9D8A)
+        ensureLineLayer(LYR_COMPLETED_LINE, SRC_COMPLETED_ROUTE, "#0F9D8A", 6.0f)
+
+        // Current travelled segment: Bright Cyan (#22C7D9)
+        ensureLineLayer(LYR_TRAVELLED_LINE, SRC_TRAVELLED_SEG, "#22C7D9", 6.5f)
+
+        // SymbolLayers placed strictly ABOVE all route LineLayers
+        ensureSymbolLayer(LYR_WAYPOINTS, SRC_WAYPOINTS, -18f)
+        ensureSymbolLayer(LYR_PARTNER_RIDERS, SRC_PARTNER_RIDERS, -18f)
+        ensureSymbolLayer(LYR_SELF_RIDER, SRC_SELF_RIDER, -18f)
     } catch (e: Throwable) {
-        Log.e("MapLibreNavView", "Route layer render error: ${e.message}")
+        Log.e("MapLibreNavView", "ensureNavStyleLayers error: ${e.message}", e)
     }
 }
 
-private fun updateMapLayersAndCamera(
+private fun buildMultiLineFeatureCollection(lines: List<List<List<Double>>>): FeatureCollection {
+    val features = lines.mapNotNull { coords ->
+        val pts = coords.mapNotNull { if (it.size >= 2) Point.fromLngLat(it[0], it[1]) else null }
+        if (pts.size >= 2) Feature.fromGeometry(LineString.fromLngLats(pts)) else null
+    }
+    return FeatureCollection.fromFeatures(features)
+}
+
+private fun splitRouteByProgress(
+    coords: List<List<Double>>,
+    gps: RiderGpsData
+): Triple<List<List<Double>>, List<List<Double>>, List<List<Double>>> {
+    if (coords.size < 2 || !gps.isGpsActive || gps.latitude == 0.0 || gps.longitude == 0.0) {
+        return Triple(emptyList(), emptyList(), coords)
+    }
+
+    var bestIdx = 0
+    var bestDist = Double.MAX_VALUE
+    for (i in coords.indices) {
+        val c = coords[i]
+        if (c.size < 2) continue
+        val d = RouteConvergenceEngine.haversineMeters(gps.latitude, gps.longitude, c[1], c[0])
+        if (d < bestDist) {
+            bestDist = d
+            bestIdx = i
+        }
+    }
+
+    // Only split if rider is actually along the planned route (within 2.5 km) and past the start
+    if (bestDist > 2500.0 || bestIdx <= 1) {
+        return Triple(emptyList(), emptyList(), coords)
+    }
+
+    val segStart = (bestIdx - 4).coerceAtLeast(0)
+    val segEnd = (bestIdx + 4).coerceAtMost(coords.lastIndex)
+
+    val completed = if (segStart >= 1) coords.subList(0, segStart + 1) else emptyList()
+    val travelledSeg = coords.subList(segStart, segEnd + 1)
+    val plannedRemaining = if (segEnd < coords.lastIndex) coords.subList(segEnd, coords.size) else emptyList()
+
+    return Triple(completed, travelledSeg, plannedRemaining)
+}
+
+private fun updateRouteAndWaypointLayers(
     mapboxMap: MapLibreMap,
     mapView: MapView,
     style: Style,
@@ -1411,96 +1726,47 @@ private fun updateMapLayersAndCamera(
     currentGps: RiderGpsData,
     cameraMode: MapCameraMode,
     forceFit: Boolean,
-    markerCache: MutableMap<String, org.maplibre.android.annotations.Marker>,
-    polylineCache: MutableList<org.maplibre.android.annotations.Polyline>
+    imageSignatureCache: MutableMap<String, String>
 ) {
     try {
         val pointsToFrame = mutableListOf<LatLng>()
-        val activeMarkerKeys = mutableSetOf<String>()
 
-        // Refresh polylines cleanly without wiping markers
-        polylineCache.forEach { mapboxMap.removePolyline(it) }
-        polylineCache.clear()
+        // 1. Alternative / Secondary routes (Soft Slate Blue #8493A8)
+        val altLines = mutableListOf<List<List<Double>>>()
+        if (dimmedPhase2Geometry.size >= 2) {
+            altLines.add(dimmedPhase2Geometry)
+            dimmedPhase2Geometry.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
+        }
 
-        // Dimmed Phase 2 preview route during Phase 1
-        renderOrUpdateRouteLayer(
-            style = style,
-            sourceId = "nav-dimmed-phase2-source",
-            casingLayerId = null,
-            lineLayerId = "nav-dimmed-phase2-layer",
-            points = dimmedPhase2Geometry,
-            routeColorHex = "#64748B",
-            lineWidth = 4.0f
-        )
-
+        val currentUserRouteCoords: List<List<Double>>
         if (entryMode == NavigationEntryMode.MEETING_POINT &&
             tripPhase == TripPhase.TO_MEETING_POINT &&
             phase1RiderRoutes.isNotEmpty()
         ) {
-            renderOrUpdateRouteLayer(style, "nav-single-road-source", "nav-single-road-casing", "nav-single-road-layer", emptyList(), "#00E5FF")
-
-            phase1RiderRoutes.forEach { rRoute ->
-                val pts = rRoute.coordinates.mapNotNull { if (it.size >= 2) LatLng(it[1], it[0]) else null }
-                if (pts.size >= 2) {
-                    polylineCache.add(
-                        mapboxMap.addPolyline(
-                            PolylineOptions()
-                                .addAll(pts)
-                                .color(android.graphics.Color.parseColor(rRoute.colorHex))
-                                .width(7.0f)
-                        )
-                    )
-                    pointsToFrame.addAll(pts)
+            val myRiderId = riderProgressList.firstOrNull { it.isCurrentUser }?.riderId
+            val primaryP1 = phase1RiderRoutes.firstOrNull { it.riderId == myRiderId } ?: phase1RiderRoutes.first()
+            currentUserRouteCoords = primaryP1.coordinates
+            phase1RiderRoutes.filter { it !== primaryP1 }.forEach { other ->
+                if (other.coordinates.size >= 2) {
+                    altLines.add(other.coordinates)
+                    other.coordinates.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
                 }
             }
         } else {
-            renderOrUpdateRouteLayer(
-                style = style,
-                sourceId = "nav-single-road-source",
-                casingLayerId = "nav-single-road-casing",
-                lineLayerId = "nav-single-road-layer",
-                points = activeRouteGeometry,
-                routeColorHex = "#00E5FF",
-                casingColorHex = "#061A3A",
-                lineWidth = 6.5f,
-                casingWidth = 10.0f
-            )
-            activeRouteGeometry.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
-            val activePts = activeRouteGeometry.mapNotNull { if (it.size >= 2) LatLng(it[1], it[0]) else null }
-            if (activePts.size >= 2) {
-                polylineCache.add(
-                    mapboxMap.addPolyline(
-                        PolylineOptions().addAll(activePts).color(android.graphics.Color.parseColor("#00E5FF")).width(7.0f)
-                    )
-                )
-            }
+            currentUserRouteCoords = activeRouteGeometry
         }
 
-        fun upsertMarker(
-            key: String,
-            position: LatLng,
-            icon: org.maplibre.android.annotations.Icon,
-            title: String,
-            snippet: String = ""
-        ) {
-            activeMarkerKeys.add(key)
-            val existing = markerCache[key]
-            if (existing != null) {
-                existing.position = position
-                existing.icon = icon
-                existing.title = title
-                existing.snippet = snippet
-            } else {
-                markerCache[key] = mapboxMap.addMarker(
-                    MarkerOptions()
-                        .position(position)
-                        .icon(icon)
-                        .title(title)
-                        .snippet(snippet)
-                )
-            }
-        }
+        currentUserRouteCoords.forEach { if (it.size >= 2) pointsToFrame.add(LatLng(it[1], it[0])) }
 
+        val (completedPts, travelledSegPts, remainingPlannedPts) = splitRouteByProgress(currentUserRouteCoords, currentGps)
+
+        style.getSourceAs<GeoJsonSource>(SRC_ALT_ROUTE)?.setGeoJson(buildMultiLineFeatureCollection(altLines))
+        style.getSourceAs<GeoJsonSource>(SRC_MAIN_ROUTE)?.setGeoJson(buildMultiLineFeatureCollection(listOf(remainingPlannedPts)))
+        style.getSourceAs<GeoJsonSource>(SRC_COMPLETED_ROUTE)?.setGeoJson(buildMultiLineFeatureCollection(listOf(completedPts)))
+        style.getSourceAs<GeoJsonSource>(SRC_TRAVELLED_SEG)?.setGeoJson(buildMultiLineFeatureCollection(listOf(travelledSegPts)))
+
+        // 2. Waypoint SymbolLayer Features (Start, Meeting Point, Destination)
+        val waypointFeatures = mutableListOf<Feature>()
         val effStart = startCoords ?: DynamicRoutingEngine.getQuickCoords(startName)
         val effDest = destCoords ?: DynamicRoutingEngine.getQuickCoords(destName)
 
@@ -1509,8 +1775,18 @@ private fun updateMapLayersAndCamera(
                 val nearUser = currentGps.latitude != 0.0 &&
                     RouteConvergenceEngine.haversineMeters(it.lat, it.lon, currentGps.latitude, currentGps.longitude) < 80.0
                 if (!nearUser) {
-                    val icon = MotorcycleMarkerHelper.getStartMarkerIcon(mapView.context, startName)
-                    upsertMarker("start", LatLng(it.lat, it.lon), icon, "Start: $startName")
+                    val sig = "start_$startName"
+                    if (imageSignatureCache["wp_start"] != sig) {
+                        style.addImage("wp_start", MotorcycleMarkerHelper.getStartMarkerBitmap(startName))
+                        imageSignatureCache["wp_start"] = sig
+                    }
+                    waypointFeatures.add(
+                        Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)).apply {
+                            addStringProperty("icon_id", "wp_start")
+                            addStringProperty("title", "Start: $startName")
+                            addStringProperty("snippet", "")
+                        }
+                    )
                 }
                 pointsToFrame.add(LatLng(it.lat, it.lon))
             }
@@ -1521,86 +1797,150 @@ private fun updateMapLayersAndCamera(
                 RouteConvergenceEngine.haversineMeters(meetingPoint.lat, meetingPoint.lng, currentGps.latitude, currentGps.longitude) < 60.0
             val mpLat = if (mpNearUser) meetingPoint.lat + 0.00035 else meetingPoint.lat
             val mpLng = if (mpNearUser) meetingPoint.lng + 0.00035 else meetingPoint.lng
-            val mpIcon = MotorcycleMarkerHelper.getCompactMeetingPointPin(
-                context = mapView.context,
-                isConfirmed = meetingPoint.status == MeetingPointStatus.CONFIRMED
+            val confirmed = meetingPoint.status == MeetingPointStatus.CONFIRMED
+            val sig = "mp_$confirmed"
+            if (imageSignatureCache["wp_mp"] != sig) {
+                style.addImage("wp_mp", MotorcycleMarkerHelper.getCompactMeetingPointBitmap(confirmed))
+                imageSignatureCache["wp_mp"] = sig
+            }
+            waypointFeatures.add(
+                Feature.fromGeometry(Point.fromLngLat(mpLng, mpLat)).apply {
+                    addStringProperty("icon_id", "wp_mp")
+                    addStringProperty("title", "Meeting Point: ${meetingPoint.label}")
+                    addStringProperty("snippet", "Status: ${meetingPoint.status.name}")
+                }
             )
-            val mpLatLng = LatLng(mpLat, mpLng)
-            upsertMarker("mp", mpLatLng, mpIcon, "Meeting Point: ${meetingPoint.label}", "Status: ${meetingPoint.status.name}")
-            pointsToFrame.add(mpLatLng)
+            pointsToFrame.add(LatLng(mpLat, mpLng))
         }
 
         effDest?.let {
             if (it.lat != 0.0 && it.lon != 0.0) {
-                val icon = MotorcycleMarkerHelper.getDestinationMarkerIcon(mapView.context, destName)
-                upsertMarker("dest", LatLng(it.lat, it.lon), icon, "Destination: $destName")
+                val sig = "dest_$destName"
+                if (imageSignatureCache["wp_dest"] != sig) {
+                    style.addImage("wp_dest", MotorcycleMarkerHelper.getDestinationMarkerBitmap(destName))
+                    imageSignatureCache["wp_dest"] = sig
+                }
+                waypointFeatures.add(
+                    Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)).apply {
+                        addStringProperty("icon_id", "wp_dest")
+                        addStringProperty("title", "Destination: $destName")
+                        addStringProperty("snippet", "")
+                    }
+                )
                 pointsToFrame.add(LatLng(it.lat, it.lon))
             }
         }
 
+        style.getSourceAs<GeoJsonSource>(SRC_WAYPOINTS)?.setGeoJson(FeatureCollection.fromFeatures(waypointFeatures))
+
+        riderProgressList.filter { it.lat != 0.0 && it.lng != 0.0 }.forEach {
+            pointsToFrame.add(LatLng(it.lat, it.lng))
+        }
+        if (currentGps.latitude != 0.0 && currentGps.longitude != 0.0) {
+            pointsToFrame.add(LatLng(currentGps.latitude, currentGps.longitude))
+        }
+
+        // 3. Camera updates — NEVER reset zoom level when user is exploring or zooming manually
+        if (forceFit && pointsToFrame.isNotEmpty()) {
+            fitCameraToBounds(mapboxMap, mapView, pointsToFrame)
+        } else if (cameraMode == MapCameraMode.FOLLOW_RIDER && currentGps.latitude != 0.0) {
+            val userPt = LatLng(currentGps.latitude, currentGps.longitude)
+            val currentPos = mapboxMap.cameraPosition
+            val preservedZoom = if (currentPos.zoom >= 11.5) currentPos.zoom else 15.5
+            mapboxMap.animateCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder(currentPos)
+                        .target(userPt)
+                        .zoom(preservedZoom)
+                        .bearing(currentGps.bearing.toDouble())
+                        .build()
+                ),
+                450
+            )
+        }
+    } catch (e: Throwable) {
+        Log.e("MapLibreNavView", "Error in updateRouteAndWaypointLayers: ${e.message}", e)
+    }
+}
+
+private fun updateRiderSymbolLayers(
+    style: Style,
+    riderProgressList: List<RiderProgress>,
+    currentGps: RiderGpsData,
+    displayedPositions: Map<String, LatLng>,
+    mapCameraBearing: Float,
+    imageSignatureCache: MutableMap<String, String>
+) {
+    try {
         val partnerColors = listOf(
             RiderMarkerType.PARTNER_ORANGE,
             RiderMarkerType.PARTNER_GREEN,
             RiderMarkerType.PARTNER_PURPLE
         )
-        riderProgressList
-            .filter { !it.isCurrentUser && it.lat != 0.0 && it.lng != 0.0 }
-            .forEachIndexed { idx, r ->
-                val riderIcon = MotorcycleMarkerHelper.getMotorcycleIcon(
-                    context = mapView.context,
+
+        val partnerFeatures = mutableListOf<Feature>()
+        val remoteRiders = riderProgressList.filter { !it.isCurrentUser && it.lat != 0.0 && it.lng != 0.0 }
+        remoteRiders.forEachIndexed { idx, r ->
+            val markerType = partnerColors[idx % partnerColors.size]
+            val relBearing = r.heading - mapCameraBearing
+            val quantizedBearing = MotorcycleMarkerHelper.normalizeBearing5(relBearing)
+            val iconId = "rider_icon_${r.riderId}"
+            val sig = "${r.name}_${r.speed.toInt()}_${quantizedBearing}_${r.isOnline}_$markerType"
+            if (imageSignatureCache[iconId] != sig) {
+                val bmp = MotorcycleMarkerHelper.getMotorcycleBitmap(
                     name = r.name,
                     speedKmh = r.speed,
-                    bearing = r.heading,
+                    bearing = quantizedBearing.toFloat(),
                     isOnline = r.isOnline,
-                    type = partnerColors[idx % partnerColors.size]
+                    type = markerType
                 )
-                val partnerPt = LatLng(r.lat, r.lng)
-                upsertMarker(
-                    key = "rider_${r.riderId}",
-                    position = partnerPt,
-                    icon = riderIcon,
-                    title = "Rider: ${r.name}",
-                    snippet = "${r.state.name} • ${r.distanceToMeetingPoint.toInt()} m • ${r.lastUpdate}"
-                )
-                pointsToFrame.add(partnerPt)
+                style.addImage(iconId, bmp)
+                imageSignatureCache[iconId] = sig
             }
 
+            val pt = displayedPositions["rider_${r.riderId}"] ?: LatLng(r.lat, r.lng)
+            partnerFeatures.add(
+                Feature.fromGeometry(Point.fromLngLat(pt.longitude, pt.latitude)).apply {
+                    addStringProperty("icon_id", iconId)
+                    addStringProperty("title", "Rider: ${r.name}")
+                    addStringProperty(
+                        "snippet",
+                        if (r.isOnline) "${r.speed.toInt()} km/h • ${r.lastUpdate}" else "Offline • ${r.lastUpdate}"
+                    )
+                }
+            )
+        }
+        style.getSourceAs<GeoJsonSource>(SRC_PARTNER_RIDERS)?.setGeoJson(FeatureCollection.fromFeatures(partnerFeatures))
+
+        val selfFeatures = mutableListOf<Feature>()
         if (currentGps.latitude != 0.0 && currentGps.longitude != 0.0) {
-            val userPt = LatLng(currentGps.latitude, currentGps.longitude)
-            val userIcon = MotorcycleMarkerHelper.getMotorcycleIcon(
-                context = mapView.context,
-                name = "You",
-                speedKmh = currentGps.speedKmh,
-                bearing = currentGps.bearing,
-                isOnline = currentGps.isGpsActive,
-                type = RiderMarkerType.CURRENT_USER
-            )
-            upsertMarker("rider_self", userPt, userIcon, "You", "${currentGps.speedKmh.toInt()} km/h")
-            pointsToFrame.add(userPt)
-        }
-
-        // Remove markers for disconnected/removed riders
-        val staleKeys = markerCache.keys.filter { it !in activeMarkerKeys }
-        staleKeys.forEach { k ->
-            markerCache.remove(k)?.let { mapboxMap.removeMarker(it) }
-        }
-
-        if (forceFit && pointsToFrame.isNotEmpty()) {
-            fitCameraToBounds(mapboxMap, mapView, pointsToFrame)
-        } else if (cameraMode == MapCameraMode.FOLLOW_RIDER && currentGps.latitude != 0.0) {
-            val userPt = LatLng(currentGps.latitude, currentGps.longitude)
-            mapboxMap.animateCamera(
-                CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder()
-                        .target(userPt)
-                        .zoom(15.5)
-                        .bearing(currentGps.bearing.toDouble())
-                        .build()
+            val pt = displayedPositions["self"] ?: LatLng(currentGps.latitude, currentGps.longitude)
+            val relBearing = currentGps.bearing - mapCameraBearing
+            val quantizedBearing = MotorcycleMarkerHelper.normalizeBearing5(relBearing)
+            val selfIconId = "rider_icon_self"
+            val sig = "You_${currentGps.speedKmh.toInt()}_${quantizedBearing}_${currentGps.isGpsActive}"
+            if (imageSignatureCache[selfIconId] != sig) {
+                val bmp = MotorcycleMarkerHelper.getMotorcycleBitmap(
+                    name = "You",
+                    speedKmh = currentGps.speedKmh,
+                    bearing = quantizedBearing.toFloat(),
+                    isOnline = currentGps.isGpsActive,
+                    type = RiderMarkerType.CURRENT_USER
                 )
+                style.addImage(selfIconId, bmp)
+                imageSignatureCache[selfIconId] = sig
+            }
+            selfFeatures.add(
+                Feature.fromGeometry(Point.fromLngLat(pt.longitude, pt.latitude)).apply {
+                    addStringProperty("icon_id", selfIconId)
+                    addStringProperty("title", "You")
+                    addStringProperty("snippet", "${currentGps.speedKmh.toInt()} km/h")
+                }
             )
         }
+        style.getSourceAs<GeoJsonSource>(SRC_SELF_RIDER)?.setGeoJson(FeatureCollection.fromFeatures(selfFeatures))
     } catch (e: Throwable) {
-        Log.e("MapLibreNavView", "Error in updateMapLayersAndCamera: ${e.message}", e)
+        Log.e("MapLibreNavView", "Error updating rider SymbolLayers: ${e.message}", e)
     }
 }
 

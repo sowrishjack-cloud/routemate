@@ -40,6 +40,9 @@ fun DiscoverDestinationsScreen(
     viewModel: DestinationViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val aiViewModel: com.example.routemate.viewmodel.AiIntelligenceViewModel = viewModel()
+    val aiState by aiViewModel.uiState.collectAsState()
+    var forecastDestination by remember { mutableStateOf<String?>(null) }
     val isDark = AppSettingsState.isDarkMode
 
     val screenBg = if (isDark) DarkBackground else IceBlue
@@ -422,6 +425,10 @@ fun DiscoverDestinationsScreen(
                         subTextColor = subTextColor,
                         onCardClick = { viewModel.selectDestination(dest) },
                         onToggleFavorite = { viewModel.toggleFavorite(dest.id) },
+                        onBestTimeClick = {
+                            forecastDestination = dest.safeName
+                            aiViewModel.loadBestTime(dest.safeName)
+                        },
                         onPlanTrip = { onPlanTripTo(dest.safeName) }
                     )
                 }
@@ -439,6 +446,40 @@ fun DiscoverDestinationsScreen(
             onPlanTrip = {
                 viewModel.clearSelectedDetails()
                 onPlanTripTo(details.name ?: "Destination")
+            }
+        )
+    }
+
+    // 9. AI Best-Time-to-Ride Forecast Dialog
+    forecastDestination?.let { destTitle ->
+        AlertDialog(
+            onDismissRequest = { forecastDestination = null },
+            title = {
+                Text("AI Best-Time Forecast: $destTitle", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            },
+            text = {
+                val pred = aiState.bestTimeData
+                if (aiState.isLoading && (pred == null || !pred.destination.equals(destTitle, ignoreCase = true))) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                        Text("Analyzing season & Open-Meteo 7-day forecast...", fontSize = 13.sp)
+                    }
+                } else if (pred != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Best Travel Window: ${pred.recommendedTravelPeriod}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("Season Pattern: ${pred.seasonalPattern}", fontSize = 12.sp)
+                        Text("Crowd Forecast: ${pred.crowdPrediction}", fontSize = 12.sp)
+                        Text("Live 7-Day Weather: ${pred.liveWeatherSummary}", fontSize = 12.sp)
+                        pred.explanation.take(3).forEach { reason ->
+                            Text("• $reason", fontSize = 11.sp, color = subTextColor)
+                        }
+                    }
+                } else {
+                    Text(aiState.errorMessage ?: "Unable to fetch forecast right now.", fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { forecastDestination = null }) { Text("Close") }
             }
         )
     }
@@ -532,6 +573,7 @@ private fun DestinationCard(
     subTextColor: Color,
     onCardClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onBestTimeClick: () -> Unit = {},
     onPlanTrip: () -> Unit
 ) {
     Card(
@@ -748,15 +790,25 @@ private fun DestinationCard(
                         )
                     }
 
-                    Button(
-                        onClick = onPlanTrip,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Plan Ride", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onBestTimeClick,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text("AI Forecast", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = onPlanTrip,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Plan Ride", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

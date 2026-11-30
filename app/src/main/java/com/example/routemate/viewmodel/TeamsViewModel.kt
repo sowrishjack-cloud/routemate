@@ -39,12 +39,21 @@ class TeamsViewModel(
             val result = repository.getTeams()
             result.fold(
                 onSuccess = { teamList ->
-                    val uniqueTeams = teamList.distinctBy {
-                        it.name?.trim()?.lowercase() ?: "${it.id}"
-                    }
+                    val cleanTeams = teamList
+                        .filter { t ->
+                            val name = t.name.lowercase()
+                            val desc = t.description.lowercase()
+                            !name.contains("e2e") && !desc.contains("e2e") &&
+                            !name.contains("bangalore road warriors") &&
+                            !Regex("""179\d{7,}""").containsMatchIn(name)
+                        }
+                        .distinctBy { it.id }
+
+                    val serverRequestedIds = cleanTeams.filter { it.isRequested }.map { it.id }.toSet()
                     _uiState.update {
                         it.copy(
-                            teams = uniqueTeams,
+                            teams = cleanTeams,
+                            requestedTeamIds = serverRequestedIds,
                             isLoading = false,
                             errorMessage = null
                         )
@@ -149,4 +158,3 @@ class TeamsViewModel(
         }
     }
 }
-

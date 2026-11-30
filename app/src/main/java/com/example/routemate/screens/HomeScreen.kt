@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -126,7 +127,7 @@ fun HomeScreen(
     isTabActive: Boolean = true,
     onOpenEmergencySos: () -> Unit = {},
     onOpenIncomingRequests: () -> Unit = {},
-    onOpenAiAssistant: () -> Unit = {},
+    onOpenAiIntelligence: () -> Unit = {},
     onOpenAiPlanner: () -> Unit = {},
     onOpenAiSavedPlans: () -> Unit = {},
     onOpenDiscoverDestinations: (String?) -> Unit = {},
@@ -190,7 +191,7 @@ fun HomeScreen(
             onNavigateToTab = onNavigateToTab,
             onOpenEmergencySos = onOpenEmergencySos,
             onOpenIncomingRequests = onOpenIncomingRequests,
-            onOpenAiAssistant = onOpenAiAssistant,
+            onOpenAiIntelligence = onOpenAiIntelligence,
             onOpenAiPlanner = onOpenAiPlanner,
             onStartFullNavigation = onStartFullNavigation
         )
@@ -270,6 +271,13 @@ fun HomeScreen(
             onOpenAiPlanner = onOpenAiPlanner
         )
 
+        // 3b. RouteMate AI Intelligence Banner Card
+        AiIntelligenceBannerCard(
+            onOpenAiIntelligence = onOpenAiIntelligence,
+            onOpenAiPlanner = onOpenAiPlanner,
+            onOpenAiSavedPlans = onOpenAiSavedPlans
+        )
+
         // 4. Popular Destinations Section
         PopularDestinationsSection(
             destinations = destinations,
@@ -339,7 +347,7 @@ private fun TopHeader(
     onNavigateToTab: (String) -> Unit,
     onOpenEmergencySos: () -> Unit = {},
     onOpenIncomingRequests: () -> Unit = {},
-    onOpenAiAssistant: () -> Unit = {},
+    onOpenAiIntelligence: () -> Unit = {},
     onOpenAiPlanner: () -> Unit = {},
     onStartFullNavigation: (tripId: Int, startCity: String, destCity: String, meetingCity: String) -> Unit = { _, _, _, _ -> }
 ) {
@@ -546,7 +554,7 @@ private fun TopHeader(
 
                                     Button(
                                         onClick = {
-                                            AppSettingsState.activeTestNotification = "⚡ Arjun accepted your Pondicherry ride! Dynamic joining point along shared route."
+                                            AppSettingsState.activeTestNotification = "⚡ New riding partner update! Check Incoming Requests for trip coordination."
                                         },
                                         modifier = Modifier.fillMaxWidth().height(36.dp),
                                         colors = ButtonDefaults.buttonColors(
@@ -935,9 +943,9 @@ private fun TopHeader(
                 title = { Text("Ride Notifications", fontWeight = FontWeight.Bold, color = titleColor) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("• Arjun accepted your ride request for Pondicherry.", color = titleColor)
-                        Text("• New team ride scheduled for Ooty tomorrow morning.", color = titleColor)
-                        Text("• Weather alert: Clear skies and perfect riding conditions in Coorg.", color = titleColor)
+                        Text("• Live notifications update here when riders send or accept ride requests.", color = titleColor)
+                        Text("• Check Teams for newly scheduled rides and open seats.", color = titleColor)
+                        Text("• Visit Discover Destinations for best-time weather forecasts.", color = titleColor)
                     }
                 },
                 confirmButton = {
@@ -1144,7 +1152,7 @@ private fun TopHeader(
                 HeaderActionIcon(Icons.Default.Map, "Interactive Map") { onOpenAiPlanner() }
                 HeaderActionIcon(Icons.Default.Settings, "Settings") { activeDialog = "settings" }
                 HeaderActionIcon(Icons.Default.Notifications, "Notifications", badgeCount = reqState.pendingCount) { onOpenIncomingRequests() }
-                HeaderActionIcon(Icons.Default.AutoAwesome, "RouteMate AI Assistant") { onOpenAiAssistant() }
+                HeaderActionIcon(Icons.Default.Psychology, "RouteMate AI Intelligence") { onOpenAiIntelligence() }
             }
         }
     }
@@ -1673,6 +1681,36 @@ private fun RecommendedRidesSection(
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column {
+                    val displayDest by produceState(
+                        initialValue = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(
+                            ride.destination.ifBlank { ride.route.split("→").lastOrNull()?.trim() },
+                            "Scenic Ride"
+                        ),
+                        key1 = ride.destination,
+                        key2 = ride.route
+                    ) {
+                        value = com.example.routemate.utils.LocationDisplayFormatter.resolvePlaceName(
+                            ride.destination.ifBlank { ride.route.split("→").lastOrNull()?.trim() },
+                            "Scenic Ride"
+                        )
+                    }
+                    val displayRoute by produceState(
+                        initialValue = com.example.routemate.utils.LocationDisplayFormatter.formatRoute(
+                            ride.startingPoint,
+                            displayDest,
+                            ride.route
+                        ),
+                        key1 = ride.startingPoint,
+                        key2 = displayDest,
+                        key3 = ride.route
+                    ) {
+                        val cleanStart = com.example.routemate.utils.LocationDisplayFormatter.resolvePlaceName(
+                            ride.startingPoint.ifBlank { ride.route.split("→").firstOrNull()?.trim() },
+                            "Starting location unavailable"
+                        )
+                        value = com.example.routemate.utils.LocationDisplayFormatter.formatRoute(cleanStart, displayDest)
+                    }
+
                     // Scenic Destination Banner Header (Requirement 1 & 5)
                     Box(
                         modifier = Modifier
@@ -1697,7 +1735,6 @@ private fun RecommendedRidesSection(
                                 )
                         )
                         // Destination Tag Badge
-                        val badgeText = if (!ride.destination.isNullOrBlank()) ride.destination else (ride.route.split("→").lastOrNull()?.trim() ?: "Scenic Ride")
                         Surface(
                             color = DeepNavy.copy(alpha = 0.85f),
                             shape = RoundedCornerShape(8.dp),
@@ -1706,10 +1743,12 @@ private fun RecommendedRidesSection(
                                 .align(Alignment.BottomStart)
                         ) {
                             Text(
-                                text = badgeText,
+                                text = displayDest,
                                 color = Cyan,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -1725,16 +1764,21 @@ private fun RecommendedRidesSection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                ride.route ?: "Scenic Route",
+                                text = displayRoute,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) DarkTextPrimary else DeepNavy
+                                color = if (isDark) DarkTextPrimary else DeepNavy,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Text(
                                 "₹${ride.budget}",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (isDark) Cyan else OceanBlue
+                                color = if (isDark) Cyan else OceanBlue,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -2034,6 +2078,10 @@ private fun NearbyRidersSection(
 
                             // Location (if available)
                             if (!rider.location.isNullOrBlank()) {
+                                val cleanRiderLocation = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(
+                                    rider.location,
+                                    "Location unavailable"
+                                )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.fillMaxWidth(),
@@ -2047,7 +2095,7 @@ private fun NearbyRidersSection(
                                     )
                                     Spacer(Modifier.width(3.dp))
                                     Text(
-                                        text = rider.location,
+                                        text = cleanRiderLocation,
                                         fontSize = 10.sp,
                                         color = subtextColor,
                                         maxLines = 1,
@@ -2391,8 +2439,8 @@ private fun CreateTripDialog(
 }
 
 @Composable
-private fun AiAssistantBannerCard(
-    onOpenAiAssistant: () -> Unit,
+private fun AiIntelligenceBannerCard(
+    onOpenAiIntelligence: () -> Unit,
     onOpenAiPlanner: () -> Unit,
     onOpenAiSavedPlans: () -> Unit
 ) {
@@ -2432,7 +2480,7 @@ private fun AiAssistantBannerCard(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "RouteMate AI Assistant",
+                                text = "RouteMate AI Intelligence",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isDark) Color.White else DeepNavy
@@ -2486,7 +2534,7 @@ private fun AiAssistantBannerCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = onOpenAiAssistant,
+                    onClick = onOpenAiIntelligence,
                     modifier = Modifier
                         .weight(1f)
                         .height(38.dp),
@@ -2501,7 +2549,7 @@ private fun AiAssistantBannerCard(
                         tint = Color.White
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Chat Assistant", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(text = "AI Intelligence", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(

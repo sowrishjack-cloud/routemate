@@ -671,8 +671,8 @@ private fun updateInteractiveMapLayers(
             if (style.getLayer(casingLayerId) == null) {
                 val casing = LineLayer(casingLayerId, sourceId).apply {
                     setProperties(
-                        PropertyFactory.lineColor(android.graphics.Color.parseColor("#082958")),
-                        PropertyFactory.lineWidth(7.0f),
+                        PropertyFactory.lineColor(android.graphics.Color.parseColor("#0B1E3D")),
+                        PropertyFactory.lineWidth(8.0f),
                         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
                     )
@@ -683,8 +683,8 @@ private fun updateInteractiveMapLayers(
             if (style.getLayer(lineLayerId) == null) {
                 val routeLine = LineLayer(lineLayerId, sourceId).apply {
                     setProperties(
-                        PropertyFactory.lineColor(android.graphics.Color.parseColor("#00E5FF")),
-                        PropertyFactory.lineWidth(4.5f),
+                        PropertyFactory.lineColor(android.graphics.Color.parseColor("#2563EB")),
+                        PropertyFactory.lineWidth(5.0f),
                         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
                     )
@@ -925,18 +925,18 @@ private fun ComposeVectorRouteMap(
                     }
                 }
 
-                // Route glow
+                // Route outline
                 drawPath(
                     path = path,
-                    color = Color(0xFF42D9F5).copy(alpha = 0.35f),
-                    style = Stroke(width = 10f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    color = Color(0xFF0B1E3D).copy(alpha = 0.85f),
+                    style = Stroke(width = 8.5f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
 
-                // Main route line
+                // Main planned route (Deep Royal Blue #2563EB)
                 drawPath(
                     path = path,
-                    color = Color(0xFF1764C0),
-                    style = Stroke(width = 4.5f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    color = Color(0xFF2563EB),
+                    style = Stroke(width = 5.0f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
 
                 // Draw Start Point

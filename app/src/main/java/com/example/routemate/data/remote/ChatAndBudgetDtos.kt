@@ -55,14 +55,17 @@ data class TeamExpenseDto(
     @SerializedName("notes") val notes: String? = null,
     @SerializedName("created_at") val createdAt: String,
     @SerializedName("is_mine") val isMine: Boolean = false,
-    @SerializedName("splits") val splits: List<ExpenseSplitDto> = emptyList()
+    @SerializedName("splits") val splits: List<ExpenseSplitDto> = emptyList(),
+    @SerializedName("anomaly_warning") val anomalyWarning: ExpenseAnomalyDto? = null
 )
 
 data class TeamExpensesResponseDto(
     @SerializedName("team_id") val teamId: Int,
     @SerializedName("team_name") val teamName: String,
     @SerializedName("total_expenses_count") val totalExpensesCount: Int,
-    @SerializedName("expenses") val expenses: List<TeamExpenseDto> = emptyList()
+    @SerializedName("expenses") val expenses: List<TeamExpenseDto> = emptyList(),
+    @SerializedName("anomalies") val anomalies: List<ExpenseAnomalyDto> = emptyList(),
+    @SerializedName("predicted_cost") val predictedCost: TripCostPredictionDto? = null
 )
 
 data class CreateExpenseRequestDto(

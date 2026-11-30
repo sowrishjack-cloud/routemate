@@ -2,29 +2,7 @@ package com.example.routemate.data.remote
 
 import com.google.gson.annotations.SerializedName
 
-// --- 1. Natural Language Query Request & Response ---
-
-data class AiAskRequest(
-    @SerializedName("query") val query: String,
-    @SerializedName("conversation_id") val conversationId: Int? = null,
-    @SerializedName("current_lat") val currentLat: Double? = null,
-    @SerializedName("current_lng") val currentLng: Double? = null,
-    @SerializedName("current_city") val currentCity: String? = null
-)
-
-data class AiAskResponseData(
-    @SerializedName("conversation_id") val conversationId: Int = 0,
-    @SerializedName("intent") val intent: String? = "GENERAL",
-    @SerializedName("message") val message: String? = "",
-    @SerializedName("payload") val payload: com.google.gson.JsonElement? = null,
-    @SerializedName("extracted_parameters") val extractedParameters: Map<String, Any?>? = null,
-    @SerializedName("route_stops") val routeStops: List<RouteStopItemDto>? = null,
-    @SerializedName("suggested_actions") val suggestedActions: List<AiActionDto>? = null,
-    @SerializedName("itinerary_days") val itineraryDays: List<ItineraryDayDto>? = null
-) {
-    val safeMessage: String get() = if (message.isNullOrBlank()) "No response generated" else message
-    val safeIntent: String get() = intent ?: "GENERAL"
-}
+// --- Route Stops & Structured Trip Plan DTOs ---
 
 data class RouteStopItemDto(
     @SerializedName("id") val id: String = "",

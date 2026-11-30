@@ -80,6 +80,27 @@ class HomeController {
         ');
         $recommendedRides = $ridesStmt->fetchAll(PDO::FETCH_ASSOC);
 
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $geocoding->repairStoredCoordinatePlaces($db);
+
+        foreach ($recommendedRides as &$ride) {
+            $routeParts = $geocoding->formatRouteDisplay(
+                $ride['startingPoint'] ?? '',
+                $ride['destination'] ?? '',
+                $ride['route'] ?? null
+            );
+            $ride['startingPoint'] = $routeParts['startingPoint'];
+            $ride['destination'] = $routeParts['destination'];
+            $ride['route'] = $routeParts['route'];
+            if (!empty($ride['meetingPoint'])) {
+                $ride['meetingPoint'] = $geocoding->sanitizePlaceLabel((string)$ride['meetingPoint'], $routeParts['startingPoint']);
+            }
+            if (!empty($ride['title']) && $geocoding->isRawCoordinateOrId((string)$ride['title'])) {
+                $ride['title'] = $routeParts['route'];
+            }
+        }
+        unset($ride);
+
         // 3. Nearby Riders (Real registered users with valid rider profiles who opted into discovery)
         $currentUser = AuthMiddleware::authenticate(true);
         $currentUserId = $currentUser ? (int)$currentUser['id'] : 0;
@@ -123,6 +144,7 @@ class HomeController {
                     ) r2 ON r1.id = r2.max_id
                 ) rcr ON (rcr.sender_id = u.id OR rcr.receiver_id = u.id)
                 WHERE p.is_open_to_teams = 1
+                  AND p.profile_completed = 1
                   AND u.id != :exclude_uid
                 GROUP BY u.id
                 ORDER BY u.id DESC
@@ -163,6 +185,7 @@ class HomeController {
                     SELECT * FROM trips WHERE status = "open" ORDER BY id DESC
                 ) t ON t.creator_id = u.id
                 WHERE p.is_open_to_teams = 1
+                  AND p.profile_completed = 1
                 GROUP BY u.id
                 ORDER BY u.id DESC
                 LIMIT 50
@@ -174,7 +197,7 @@ class HomeController {
         $ridersStmt->execute($riderParams);
         $rawNearby = $ridersStmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $nearbyRiders = array_map(function($r) use ($currentUserId) {
+        $nearbyRiders = array_map(function($r) use ($currentUserId, $geocoding) {
             $status = 'none';
             if (!empty($r['connection_status'])) {
                 if ($r['connection_status'] === 'accepted') {
@@ -186,25 +209,38 @@ class HomeController {
                 }
             }
 
+            $cleanLocation = !empty($r['location'])
+                ? $geocoding->sanitizePlaceLabel((string)$r['location'], 'Location unavailable')
+                : null;
+            $cleanStart = !empty($r['startingPoint'])
+                ? $geocoding->sanitizePlaceLabel((string)$r['startingPoint'], 'Starting location unavailable')
+                : 'Starting location unavailable';
+            $cleanDest = !empty($r['destination'])
+                ? $geocoding->sanitizePlaceLabel((string)$r['destination'], 'Destination unavailable')
+                : null;
+            $cleanMeeting = !empty($r['meetingPoint'])
+                ? $geocoding->sanitizePlaceLabel((string)$r['meetingPoint'], $cleanStart)
+                : '';
+
             return [
                 'id' => (int)$r['id'],
                 'name' => (string)$r['name'],
                 'experience' => !empty($r['experience']) ? (string)$r['experience'] : 'Intermediate',
                 'motorcycle_model' => !empty($r['motorcycle_brand_model']) ? (string)$r['motorcycle_brand_model'] : null,
-                'location' => !empty($r['location']) ? (string)$r['location'] : null,
-                'destination' => !empty($r['destination']) ? (string)$r['destination'] : null,
+                'location' => $cleanLocation,
+                'destination' => $cleanDest,
                 'avatarRes' => !empty($r['avatar_url']) ? (string)$r['avatar_url'] : 'ic_avatar_1',
                 'avatar_url' => !empty($r['avatar_url']) ? (string)$r['avatar_url'] : null,
                 'connection_status' => $status,
                 'is_verified' => (bool)($r['is_verified'] ?? false),
                 'tripId' => (int)$r['tripId'],
-                'title' => (string)$r['title'],
+                'title' => !empty($r['title']) && !$geocoding->isRawCoordinateOrId((string)$r['title']) ? (string)$r['title'] : ($cleanDest ?: 'Ride'),
                 'dates' => (string)$r['dates'],
                 'distance' => (string)$r['distance'],
                 'duration' => (string)$r['duration'],
                 'budget' => (int)$r['budget'],
-                'startingPoint' => (string)$r['startingPoint'],
-                'meetingPoint' => (string)$r['meetingPoint'],
+                'startingPoint' => $cleanStart,
+                'meetingPoint' => $cleanMeeting,
                 'riderCount' => (string)$r['riderCount']
             ];
         }, $rawNearby);

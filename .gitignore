@@ -20,11 +20,19 @@ local.properties
 /.idea/deviceManager.xml
 /.idea/deploymentTargetDropDown.xml
 
-# Keystores & signing credentials
+# Keystores, secrets & local archives
 *.jks
 *.keystore
 *.key
 signing.properties
+.env
+.env.*
+!.env.example
+*.zip
+backend/storage/avatars/*
+!backend/storage/avatars/.gitkeep
+backend/storage/verifications/*
+!backend/storage/verifications/.gitkeep
 
 # OS files
 .DS_Store

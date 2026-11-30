@@ -4,38 +4,6 @@ import com.example.routemate.data.remote.*
 
 class AiRepository {
 
-    suspend fun askAi(
-        query: String,
-        conversationId: Int? = null,
-        currentLat: Double? = null,
-        currentLng: Double? = null,
-        currentCity: String? = null
-    ): Result<AiAskResponseData> {
-        return try {
-            val apiService = RetrofitClient.getApiService()
-            val response = apiService.askAi(
-                AiAskRequest(
-                    query = query,
-                    conversationId = conversationId,
-                    currentLat = currentLat,
-                    currentLng = currentLng,
-                    currentCity = currentCity
-                )
-            )
-            if (response.isSuccess && response.data != null) {
-                NetworkStateHolder.markOnline()
-                Result.success(response.data)
-            } else {
-                val errorMsg = response.message ?: "Failed to generate AI response"
-                Result.failure(Exception(errorMsg))
-            }
-        } catch (e: Exception) {
-            val errorMsg = e.localizedMessage ?: "Network error connecting to RouteMate AI Engine"
-            NetworkStateHolder.markOffline(errorMsg)
-            Result.failure(Exception(errorMsg, e))
-        }
-    }
-
     suspend fun planTrip(request: TripPlanRequest): Result<GeneratedTripPlanDto> {
         return try {
             val apiService = RetrofitClient.getApiService()

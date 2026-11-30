@@ -47,13 +47,26 @@ fun TripDetailsScreen(
     onBack: () -> Unit,
     onOpenEmergencySos: () -> Unit = {},
     onStartLiveNavigation: () -> Unit = {},
+    isTeam: Boolean = false,
+    initialIsMember: Boolean = false,
+    initialIsRequested: Boolean = false,
+    initialIsOwnTeam: Boolean = false,
+    isProfileCompleted: Boolean = true,
+    onCompleteProfileClick: () -> Unit = {},
     viewModel: TripDetailsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val isDark = AppSettingsState.isDarkMode
+    var showProfileRequiredDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(tripId) {
-        viewModel.checkStatus(tripId)
+    LaunchedEffect(tripId, isTeam, initialIsMember, initialIsRequested, initialIsOwnTeam) {
+        viewModel.initialize(
+            tripId = tripId,
+            isTeam = isTeam,
+            initialIsMember = initialIsMember,
+            initialIsRequested = initialIsRequested,
+            initialIsOwnTeam = initialIsOwnTeam
+        )
     }
 
     val imageRes = when (destination.lowercase()) {
@@ -157,16 +170,22 @@ fun TripDetailsScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.Bottom
                     ) {
+                        val cleanStart = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(startingPoint, "Starting location unavailable")
+                        val cleanDest = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(destination, "Destination unavailable")
                         Text(
-                            destination,
+                            cleanDest,
                             color = Color.White,
                             fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Text(
-                            "$startingPoint → $destination",
+                            "$cleanStart → $cleanDest",
                             color = Color.White.copy(alpha = 0.9f),
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -200,9 +219,82 @@ fun TripDetailsScreen(
                     DetailRow("Total Distance", distance, isDark)
                     DetailRow("Estimated Duration", duration, isDark)
                     DetailRow("Estimated Budget", "₹$budget", isDark, isHighlight = true)
-                    DetailRow("Meeting Point", meetingPoint, isDark)
+                    DetailRow("Meeting Point", com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(meetingPoint, "Meeting point pending"), isDark)
                     DetailRow("Riders", riderCount, isDark)
                     DetailRow("Rider Verification", "Verified ✓", isDark, isHighlight = true)
+
+                    if (isTeam) {
+                        HorizontalDivider(color = if (isDark) DarkBorder else IceBlue)
+                        Text(
+                            text = "Team Members (${uiState.teamMembers.size})",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) DarkTextPrimary else DeepNavy
+                        )
+                        if (uiState.isLoadingMembers) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        } else if (uiState.teamMembers.isEmpty()) {
+                            Text(
+                                text = "Leader confirmed • Open for riders",
+                                fontSize = 12.sp,
+                                color = if (isDark) DarkTextSecondary else Color.Gray
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                uiState.teamMembers.forEach { member ->
+                                    Surface(
+                                        color = if (isDark) DarkBackground else IceBlue,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = member.name ?: "Rider",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isDark) DarkTextPrimary else DeepNavy
+                                                )
+                                                val meta = listOfNotNull(
+                                                    member.motorcycleBrandModel?.takeIf { it.isNotBlank() },
+                                                    member.cityState?.takeIf { it.isNotBlank() }
+                                                ).joinToString(" • ")
+                                                if (meta.isNotBlank()) {
+                                                    Text(
+                                                        text = meta,
+                                                        fontSize = 11.sp,
+                                                        color = if (isDark) DarkTextSecondary else Color.Gray
+                                                    )
+                                                }
+                                            }
+                                            Surface(
+                                                color = if (member.role == "leader") {
+                                                    (if (isDark) Cyan else OceanBlue).copy(alpha = 0.18f)
+                                                } else {
+                                                    AccentGreen.copy(alpha = 0.16f)
+                                                },
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (member.role == "leader") "Leader" else "Joined",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (member.role == "leader") (if (isDark) Cyan else OceanBlue) else AccentGreen,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     if (uiState.message != null) {
                         Surface(
@@ -262,9 +354,22 @@ fun TripDetailsScreen(
                     Spacer(Modifier.height(4.dp))
 
                     PrimaryButton(
-                        text = if (uiState.isLoading) "Submitting Request..." else if (uiState.isRequested) "Requested to Join ✓" else "Request to Join Ride",
-                        onClick = { viewModel.requestJoin(tripId) },
-                        enabled = !uiState.isRequested && !uiState.isLoading
+                        text = when {
+                            uiState.isLoading -> "Submitting Request..."
+                            uiState.isOwnTeam -> "Your Team ✓"
+                            uiState.isMember -> "Joined ✓"
+                            uiState.isRequested -> "Requested to Join ✓"
+                            isTeam -> "Request to Join Team"
+                            else -> "Request to Join Ride"
+                        },
+                        onClick = {
+                            if (!isProfileCompleted) {
+                                showProfileRequiredDialog = true
+                            } else {
+                                viewModel.requestJoin(tripId, isTeam = isTeam)
+                            }
+                        },
+                        enabled = !uiState.isOwnTeam && !uiState.isMember && !uiState.isRequested && !uiState.isLoading
                     )
 
                     OutlinedButton(
@@ -277,6 +382,27 @@ fun TripDetailsScreen(
                 }
             }
         }
+    }
+
+    if (showProfileRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileRequiredDialog = false },
+            title = { Text("Profile Completion Required", fontWeight = FontWeight.Bold) },
+            text = { Text("Complete your rider profile to access this feature.") },
+            confirmButton = {
+                Button(onClick = {
+                    showProfileRequiredDialog = false
+                    onCompleteProfileClick()
+                }) {
+                    Text("Complete Profile")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileRequiredDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }
 

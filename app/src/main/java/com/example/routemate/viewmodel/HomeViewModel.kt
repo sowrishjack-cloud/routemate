@@ -135,8 +135,8 @@ class HomeViewModel(
         viewModelScope.launch {
             val res = rideRequestRepository.createRideRequest(
                 receiverId = receiverId,
-                startLocation = rider.startingPoint.ifBlank { "Chennai" },
-                destination = rider.destination?.ifBlank { "Scenic Route" } ?: "Scenic Route",
+                startLocation = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(rider.startingPoint, "Starting location unavailable"),
+                destination = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(rider.destination, "Scenic Route"),
                 travelDate = rider.dates.ifBlank { "Upcoming Weekend" },
                 proposedBudget = if (rider.budget > 0) rider.budget else 2500,
                 message = "Hi ${rider.name}! Let's connect and ride together on RouteMate.",

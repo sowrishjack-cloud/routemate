@@ -15,6 +15,10 @@ object RetrofitClient {
     private var sessionManager: SessionManager? = null
     @Volatile
     private var apiServiceInstance: ApiService? = null
+    @Volatile
+    private var uploadApiServiceInstance: ApiService? = null
+    @Volatile
+    private var binaryClientInstance: OkHttpClient? = null
     private var appContext: Context? = null
     private val refreshLock = Any()
 
@@ -26,8 +30,24 @@ object RetrofitClient {
 
     fun getApiService(): ApiService {
         return apiServiceInstance ?: synchronized(this) {
-            apiServiceInstance ?: buildRetrofit().create(ApiService::class.java).also {
+            apiServiceInstance ?: buildRetrofit(buildHttpClient(logBody = true)).create(ApiService::class.java).also {
                 apiServiceInstance = it
+            }
+        }
+    }
+
+    fun getUploadApiService(): ApiService {
+        return uploadApiServiceInstance ?: synchronized(this) {
+            uploadApiServiceInstance ?: buildRetrofit(getAuthenticatedHttpClient()).create(ApiService::class.java).also {
+                uploadApiServiceInstance = it
+            }
+        }
+    }
+
+    fun getAuthenticatedHttpClient(): OkHttpClient {
+        return binaryClientInstance ?: synchronized(this) {
+            binaryClientInstance ?: buildHttpClient(logBody = false).also {
+                binaryClientInstance = it
             }
         }
     }
@@ -35,29 +55,35 @@ object RetrofitClient {
     fun refreshApiService() {
         synchronized(this) {
             apiServiceInstance = null
+            uploadApiServiceInstance = null
+            binaryClientInstance = null
         }
     }
 
     fun resolveMediaUrl(urlOrPath: String?): String? {
         if (urlOrPath.isNullOrBlank()) return null
-        if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
-            return urlOrPath
+        val trimmed = urlOrPath.trim()
+        if (trimmed.startsWith("ic_avatar_")) return null
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            return trimmed
         }
-        val cleanPath = urlOrPath.removePrefix("/")
+        val cleanPath = trimmed.removePrefix("/")
         val base = ApiConstants.BASE_URL
         return if (base.endsWith("/")) base + cleanPath else "$base/$cleanPath"
     }
 
-    private fun buildRetrofit(): Retrofit {
+    private fun buildHttpClient(logBody: Boolean): OkHttpClient {
         val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (logBody) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.HEADERS
         }
 
         val authInterceptor = AuthInterceptor {
             sessionManager?.getToken()
         }
 
-        val okHttpClient = OkHttpClient.Builder()
+        val timeoutSec = if (logBody) 30L else 60L
+
+        return OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
             .addInterceptor { chain ->
                 val req = chain.request()
@@ -82,14 +108,16 @@ object RetrofitClient {
             }
             .addInterceptor(loggingInterceptor)
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(timeoutSec, TimeUnit.SECONDS)
+            .writeTimeout(timeoutSec, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
+    }
 
+    private fun buildRetrofit(client: OkHttpClient): Retrofit {
         return Retrofit.Builder()
             .baseUrl(ApiConstants.BASE_URL)
-            .client(okHttpClient)
+            .client(client)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
     }

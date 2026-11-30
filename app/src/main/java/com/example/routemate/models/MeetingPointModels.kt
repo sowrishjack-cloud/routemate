@@ -134,6 +134,9 @@ data class LiveNavigationUiState(
     val isTransitioningPhase: Boolean = false,
     val routeError: String? = null,
     val statusBannerMessage: String? = null,
+    val isSyncOffline: Boolean = false,
+    val isAuthError: Boolean = false,
+    val syncErrorMessage: String? = null,
     val lastPollTimestamp: Long = 0L,
     val showDebugOverlay: Boolean = false
 ) {

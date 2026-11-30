@@ -11,11 +11,12 @@ class Database {
 
     public static function getConnection(): PDO {
         if (self::$instance === null) {
-            $host = getenv('DB_HOST') ?: '127.0.0.1';
-            $port = getenv('DB_PORT') ?: '3306';
-            $database = getenv('DB_DATABASE') ?: 'routemate_db';
-            $username = getenv('DB_USERNAME') ?: 'root';
-            $password = getenv('DB_PASSWORD') !== false ? getenv('DB_PASSWORD') : '';
+            $host = getenv('DB_HOST') ?: ($_ENV['DB_HOST'] ?? '127.0.0.1');
+            $port = getenv('DB_PORT') ?: ($_ENV['DB_PORT'] ?? '3306');
+            $database = getenv('DB_DATABASE') ?: ($_ENV['DB_DATABASE'] ?? 'routemate_db');
+            $username = getenv('DB_USERNAME') ?: ($_ENV['DB_USERNAME'] ?? 'root');
+            $rawPass = getenv('DB_PASSWORD');
+            $password = $rawPass !== false ? $rawPass : ($_ENV['DB_PASSWORD'] ?? '');
 
             $dsn = "mysql:host={$host};port={$port};dbname={$database};charset=utf8mb4";
             $options = [
@@ -28,11 +29,15 @@ class Database {
             try {
                 self::$instance = new PDO($dsn, $username, $password, $options);
             } catch (PDOException $e) {
-                http_response_code(500);
+                error_log("RouteMate DB connection error ({$host}:{$port}/{$database}): " . $e->getMessage());
+                if (!headers_sent()) {
+                    http_response_code(500);
+                    header('Content-Type: application/json; charset=UTF-8');
+                }
                 echo json_encode([
                     'status' => 'error',
-                    'message' => 'Database connection failed: ' . $e->getMessage()
-                ]);
+                    'message' => 'Service temporarily unavailable. Please try again shortly.'
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 exit;
             }
         }

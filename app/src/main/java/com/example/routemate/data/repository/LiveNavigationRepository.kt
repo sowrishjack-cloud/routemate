@@ -7,6 +7,8 @@ import com.example.routemate.models.TripPhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+class AuthExpiredException(message: String) : Exception(message)
+
 class LiveNavigationRepository {
 
     suspend fun updateLocation(
@@ -16,7 +18,8 @@ class LiveNavigationRepository {
         speed: Float,
         bearing: Float,
         accuracy: Float,
-        isSharing: Boolean = true
+        isSharing: Boolean = true,
+        timestamp: Long = System.currentTimeMillis()
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val api = RetrofitClient.getApiService()
@@ -26,14 +29,25 @@ class LiveNavigationRepository {
                 speed = speed,
                 bearing = bearing,
                 accuracy = accuracy,
-                isSharing = isSharing
+                isSharing = isSharing,
+                timestamp = timestamp
             )
             val res = api.updateLiveLocation(tripId, req)
             if (res.isSuccess) {
+                NetworkStateHolder.markOnline()
                 Result.success(Unit)
             } else {
                 Result.failure(Exception(res.message ?: "Failed to update live location"))
             }
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 401) {
+                Result.failure(AuthExpiredException("Session expired. Please log in again to resume live sharing."))
+            } else {
+                Result.failure(e)
+            }
+        } catch (e: java.io.IOException) {
+            NetworkStateHolder.markOffline("Reconnecting live GPS sync...")
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -44,10 +58,20 @@ class LiveNavigationRepository {
             val api = RetrofitClient.getApiService()
             val res = api.getLiveLocations(tripId)
             if (res.isSuccess && res.data != null) {
+                NetworkStateHolder.markOnline()
                 Result.success(res.data)
             } else {
                 Result.failure(Exception(res.message ?: "Failed to retrieve live rider locations"))
             }
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 401) {
+                Result.failure(AuthExpiredException("Session expired. Please log in again."))
+            } else {
+                Result.failure(e)
+            }
+        } catch (e: java.io.IOException) {
+            NetworkStateHolder.markOffline("Reconnecting live GPS sync...")
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(e)
         }

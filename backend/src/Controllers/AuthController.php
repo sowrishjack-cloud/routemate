@@ -49,6 +49,21 @@ class AuthController {
         try {
             $db->beginTransaction();
 
+            $rawPhone = isset($phone) ? trim((string)$phone) : '';
+            if ($rawPhone !== '') {
+                if (!\RouteMate\Helpers\ProfileValidator::isValidPhone($rawPhone)) {
+                    if ($db->inTransaction()) $db->rollBack();
+                    Response::error('Please enter a valid 10-digit mobile number', 422);
+                }
+                if (\RouteMate\Helpers\ProfileValidator::findDuplicatePhone($db, $rawPhone, 0)) {
+                    if ($db->inTransaction()) $db->rollBack();
+                    Response::error('This phone number is already associated with another account.', 409);
+                }
+            }
+
+            $cityInput = trim((string)($input['city_state'] ?? $input['city'] ?? ''));
+            $bioInput = trim((string)($input['bio'] ?? ''));
+
             $insertStmt = $db->prepare('
                 INSERT INTO users (email, password_hash, full_name, phone_number, city_state, bio, avatar_url)
                 VALUES (:email, :password_hash, :full_name, :phone, :city, :bio, :avatar)
@@ -57,25 +72,13 @@ class AuthController {
                 'email' => $email,
                 'password_hash' => $passwordHash,
                 'full_name' => $fullName,
-                'phone' => $phone ?: null,
-                'city' => $input['city_state'] ?? $input['city'] ?? 'Chennai, Tamil Nadu',
-                'bio' => $input['bio'] ?? 'Motorcycle road trip enthusiast.',
-                'avatar' => $input['avatar_url'] ?? 'ic_avatar_1'
+                'phone' => $rawPhone !== '' ? \RouteMate\Helpers\ProfileValidator::normalizePhone($rawPhone) : null,
+                'city' => $cityInput !== '' ? $cityInput : null,
+                'bio' => $bioInput !== '' ? $bioInput : null,
+                'avatar' => null
             ]);
 
             $userId = (int)$db->lastInsertId();
-
-            // Create initial rider profile record for the new user
-            $profileStmt = $db->prepare('
-                INSERT INTO rider_profiles (user_id, riding_experience, starting_city, preferred_destinations)
-                VALUES (:user_id, :experience, :city, :destinations)
-            ');
-            $profileStmt->execute([
-                'user_id' => $userId,
-                'experience' => $input['experience_level'] ?? 'Intermediate',
-                'city' => $input['city'] ?? 'Chennai',
-                'destinations' => $input['preferred_destinations'] ?? 'Ooty, Pondicherry, Coorg'
-            ]);
 
             $db->commit();
 
@@ -91,17 +94,22 @@ class AuthController {
                     'name' => $fullName,
                     'full_name' => $fullName,
                     'email' => $email,
-                    'phone' => $phone ?: null,
-                    'phone_number' => $phone ?: null,
-                    'city_state' => $input['city_state'] ?? 'Chennai, Tamil Nadu',
-                    'bio' => $input['bio'] ?? 'Motorcycle road trip enthusiast.',
-                    'avatar_url' => $input['avatar_url'] ?? 'ic_avatar_1'
+                    'phone' => $rawPhone !== '' ? \RouteMate\Helpers\ProfileValidator::normalizePhone($rawPhone) : null,
+                    'phone_number' => $rawPhone !== '' ? \RouteMate\Helpers\ProfileValidator::normalizePhone($rawPhone) : null,
+                    'city_state' => $cityInput !== '' ? $cityInput : null,
+                    'bio' => $bioInput !== '' ? $bioInput : null,
+                    'avatar_url' => null,
+                    'is_verified' => false,
+                    'role' => 'user',
+                    'profile_completed' => false
                 ]
             ], 'Account registered successfully', 201);
 
-        } catch (\Exception $e) {
-            $db->rollBack();
-            Response::error('Failed to register account: ' . $e->getMessage(), 500);
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            Response::serverError('Failed to register account', $e, 500);
         }
     }
 
@@ -135,8 +143,13 @@ class AuthController {
         ]);
 
         unset($user['password_hash']);
+        $user['id'] = (int)$user['id'];
         $user['name'] = $user['full_name'];
         $user['phone'] = $user['phone_number'];
+        $user['is_verified'] = (bool)($user['is_verified'] ?? false);
+        $user['role'] = !empty($user['role']) ? (string)$user['role'] : 'user';
+        $user['avatar_url'] = \RouteMate\Helpers\ProfileValidator::resolvePublicAvatarUrl($user['avatar_url'] ?? null);
+        $user['profile_completed'] = \RouteMate\Helpers\ProfileValidator::isUserProfileCompleted($db, (int)$user['id']);
 
         Response::success([
             'token' => $token,
@@ -146,28 +159,28 @@ class AuthController {
 
     public function me(): void {
         $user = AuthMiddleware::authenticate(false);
+        $db = Database::getConnection();
+        $user['id'] = (int)$user['id'];
         $user['name'] = $user['full_name'] ?? '';
         $user['phone'] = $user['phone_number'] ?? '';
+        $user['is_verified'] = (bool)($user['is_verified'] ?? false);
+        $user['role'] = !empty($user['role']) ? (string)$user['role'] : 'user';
+        $user['avatar_url'] = \RouteMate\Helpers\ProfileValidator::resolvePublicAvatarUrl($user['avatar_url'] ?? null);
+        $user['profile_completed'] = \RouteMate\Helpers\ProfileValidator::isUserProfileCompleted($db, (int)$user['id']);
         Response::success(['user' => $user], 'Authenticated user profile');
     }
 
     public function refresh(): void {
-        $headers = function_exists('getallheaders') ? getallheaders() : [];
-        $authHeader = $headers['Authorization']
-            ?? $headers['authorization']
-            ?? $_SERVER['HTTP_AUTHORIZATION']
-            ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
-            ?? null;
-
-        $token = null;
-        if ($authHeader && preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
-            $token = $matches[1];
-        } else {
+        $token = AuthMiddleware::extractBearerToken();
+        if (!$token) {
             $input = json_decode(file_get_contents('php://input'), true) ?: [];
-            $token = $input['token'] ?? null;
+            $candidate = trim((string)($input['token'] ?? ''));
+            if ($candidate !== '' && $candidate !== 'guest_session_token') {
+                $token = $candidate;
+            }
         }
 
-        if (!$token || $token === 'guest_session_token') {
+        if (!$token) {
             Response::error('Valid token required for refresh', 401);
         }
 
@@ -178,6 +191,10 @@ class AuthController {
         }
 
         $db = Database::getConnection();
+        if (JWT::isRevoked($db, $token)) {
+            Response::error('Session has been logged out. Please log in again.', 401);
+        }
+
         $stmt = $db->prepare('SELECT id, email, full_name, phone_number, age, city_state, bio, avatar_url, is_verified, role FROM users WHERE id = :id LIMIT 1');
         $stmt->execute(['id' => (int)$payload['user_id']]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -186,13 +203,21 @@ class AuthController {
             Response::error('User no longer exists', 401);
         }
 
+        // Rotate: revoke previous token and issue a fresh signed JWT
+        JWT::revokeToken($db, $token, (int)$user['id'], (int)($payload['exp'] ?? time()));
+
         $newToken = JWT::generate([
             'user_id' => (int)$user['id'],
             'email' => $user['email']
         ]);
 
+        $user['id'] = (int)$user['id'];
         $user['name'] = $user['full_name'];
         $user['phone'] = $user['phone_number'];
+        $user['is_verified'] = (bool)($user['is_verified'] ?? false);
+        $user['role'] = !empty($user['role']) ? (string)$user['role'] : 'user';
+        $user['avatar_url'] = \RouteMate\Helpers\ProfileValidator::resolvePublicAvatarUrl($user['avatar_url'] ?? null);
+        $user['profile_completed'] = \RouteMate\Helpers\ProfileValidator::isUserProfileCompleted($db, (int)$user['id']);
 
         Response::success([
             'token' => $newToken,
@@ -201,6 +226,14 @@ class AuthController {
     }
 
     public function logout(): void {
+        $token = AuthMiddleware::extractBearerToken();
+        if ($token) {
+            $payload = JWT::verifyForRefresh($token);
+            if ($payload && isset($payload['user_id'])) {
+                $db = Database::getConnection();
+                JWT::revokeToken($db, $token, (int)$payload['user_id'], (int)($payload['exp'] ?? time()));
+            }
+        }
         Response::success(null, 'Logged out successfully');
     }
 }

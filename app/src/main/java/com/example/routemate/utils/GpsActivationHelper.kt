@@ -39,17 +39,28 @@ object GpsActivationHelper {
 
             if (lastLocation != null && lastLocation.latitude != 0.0) {
                 LiveLocationHolder.updateLocation(lastLocation)
-                val geocoder = Geocoder(context, Locale.getDefault())
-                @Suppress("DEPRECATION")
-                val addresses = geocoder.getFromLocation(lastLocation.latitude, lastLocation.longitude, 1)
-                if (!addresses.isNullOrEmpty()) {
-                    val addr = addresses[0]
-                    val city = addr.locality ?: addr.subAdminArea ?: addr.adminArea
-                    if (!city.isNullOrBlank()) {
-                        return@withContext city
+                try {
+                    val geocoder = Geocoder(context, Locale.getDefault())
+                    @Suppress("DEPRECATION")
+                    val addresses = geocoder.getFromLocation(lastLocation.latitude, lastLocation.longitude, 1)
+                    if (!addresses.isNullOrEmpty()) {
+                        val addr = addresses[0]
+                        val city = addr.locality ?: addr.subLocality ?: addr.subAdminArea ?: addr.adminArea
+                        if (!city.isNullOrBlank() && !LocationDisplayFormatter.isCoordinateOrIdString(city)) {
+                            return@withContext city
+                        }
                     }
+                } catch (_: Exception) {}
+
+                val nominatimPlace = com.example.routemate.data.remote.DynamicRoutingEngine.reverseGeocode(
+                    lastLocation.latitude,
+                    lastLocation.longitude,
+                    fallbackLabel = ""
+                )
+                if (nominatimPlace.isNotBlank() && !LocationDisplayFormatter.isCoordinateOrIdString(nominatimPlace)) {
+                    return@withContext nominatimPlace
                 }
-                return@withContext "${String.format(Locale.US, "%.4f", lastLocation.latitude)}, ${String.format(Locale.US, "%.4f", lastLocation.longitude)}"
+                return@withContext null
             }
         } catch (_: Exception) {}
         null

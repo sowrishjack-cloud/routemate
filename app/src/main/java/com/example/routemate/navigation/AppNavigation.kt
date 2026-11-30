@@ -24,6 +24,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.example.routemate.components.AppBottomNavigation
 import com.example.routemate.components.GpsActivationDialog
 import com.example.routemate.data.remote.CoordinatesDto
@@ -44,6 +47,8 @@ fun AppNavigation() {
     val context = LocalContext.current
     val sessionManager = remember { SessionManager.getInstance(context) }
     val isLoggedIn by sessionManager.isLoggedIn.collectAsState()
+    val currentUserId by sessionManager.userIdFlow.collectAsState()
+    val isProfileCompleted by sessionManager.profileCompletedFlow.collectAsState()
 
     val tabRoutes = remember { listOf("home", "match", "teams", "learn", "profile") }
     val pagerState = rememberPagerState(pageCount = { tabRoutes.size })
@@ -62,11 +67,14 @@ fun AppNavigation() {
     var isShowingSentRequests by remember { mutableStateOf(false) }
     var isShowingConnections by remember { mutableStateOf(false) }
     var selectedRideRequestId by remember { mutableStateOf<Int?>(null) }
-    var selectedReviewUserId by remember { mutableStateOf(1) }
-    var selectedReviewUserName by remember { mutableStateOf("Arjun Kumar") }
+    var selectedReviewUserId by remember { mutableStateOf(0) }
+    var selectedReviewUserName by remember { mutableStateOf("") }
+    var isShowingCreateProfile by remember(currentUserId) { mutableStateOf(false) }
+    var allowLimitedPreview by remember(currentUserId) { mutableStateOf(false) }
 
-    // AI Motorcycle Travel Assistant Overlays
-    var isShowingAiAssistant by remember { mutableStateOf(false) }
+    // AI Route Intelligence Overlays
+    var isShowingAiIntelligence by remember { mutableStateOf(false) }
+    var activeAiModule by remember { mutableStateOf<com.example.routemate.viewmodel.AiIntelligenceModule?>(null) }
     var isShowingAiPlanner by remember { mutableStateOf(false) }
     var isShowingAiSavedPlans by remember { mutableStateOf(false) }
     var activePlanForViewing by remember { mutableStateOf<GeneratedTripPlanDto?>(null) }
@@ -155,7 +163,7 @@ fun AppNavigation() {
             isShowingSentRequests ||
             isShowingConnections ||
             selectedRideRequestId != null ||
-            isShowingAiAssistant ||
+            isShowingAiIntelligence ||
             isShowingAiPlanner ||
             isShowingAiSavedPlans ||
             activePlanForViewing != null ||
@@ -185,7 +193,9 @@ fun AppNavigation() {
             activePlanForViewing != null -> activePlanForViewing = null
             isShowingAiSavedPlans -> isShowingAiSavedPlans = false
             isShowingAiPlanner -> isShowingAiPlanner = false
-            isShowingAiAssistant -> isShowingAiAssistant = false
+            activeAiModule != null -> activeAiModule = null
+            isShowingAiIntelligence -> isShowingAiIntelligence = false
+            isShowingCreateProfile -> isShowingCreateProfile = false
             selectedRideRequestId != null -> selectedRideRequestId = null
             isShowingIncomingRequests -> isShowingIncomingRequests = false
             isShowingSentRequests -> isShowingSentRequests = false
@@ -207,6 +217,33 @@ fun AppNavigation() {
 
     var authScreen by remember { mutableStateOf("login") }
 
+    LaunchedEffect(isLoggedIn, currentUserId) {
+        selectedRider = null
+        selectedTeam = null
+        isShowingTripDetails = false
+        selectedChatTeam = null
+        selectedBudgetTeam = null
+        isShowingVerification = false
+        isShowingReviews = false
+        isShowingEmergencySos = false
+        isShowingEmergencyHistory = false
+        isShowingIncomingRequests = false
+        isShowingSentRequests = false
+        isShowingConnections = false
+        selectedRideRequestId = null
+        isShowingAiIntelligence = false
+        activeAiModule = null
+        isShowingAiPlanner = false
+        isShowingAiSavedPlans = false
+        activePlanForViewing = null
+        isShowingDestinationDiscovery = false
+        isShowingFullNavigation = false
+        if (isLoggedIn) {
+            hasCheckedGpsAfterLogin = false
+            coroutineScope.launch { pagerState.scrollToPage(0) }
+        }
+    }
+
     if (!isLoggedIn) {
         if (authScreen == "signup") {
             SignUpScreen(
@@ -226,6 +263,42 @@ fun AppNavigation() {
             )
         }
     } else {
+        val userViewModelStoreOwner = remember(currentUserId) {
+            object : ViewModelStoreOwner {
+                override val viewModelStore = ViewModelStore()
+            }
+        }
+        DisposableEffect(userViewModelStoreOwner) {
+            onDispose {
+                userViewModelStoreOwner.viewModelStore.clear()
+            }
+        }
+
+        CompositionLocalProvider(LocalViewModelStoreOwner provides userViewModelStoreOwner) {
+        if ((!isProfileCompleted && !allowLimitedPreview) || isShowingCreateProfile) {
+            CreateProfileScreen(
+                isFirstTimeFlow = !isProfileCompleted,
+                onProfileCompleted = {
+                    allowLimitedPreview = false
+                    isShowingCreateProfile = false
+                    coroutineScope.launch {
+                        pagerState.scrollToPage(0)
+                    }
+                },
+                onPreviewHomeLimited = {
+                    if (!isProfileCompleted) {
+                        allowLimitedPreview = true
+                        isShowingCreateProfile = false
+                    } else {
+                        isShowingCreateProfile = false
+                    }
+                },
+                onLogoutClick = {
+                    allowLimitedPreview = false
+                    isShowingCreateProfile = false
+                }
+            )
+        } else {
         if (showGpsPromptDialog) {
             GpsActivationDialog(
                 onEnableLocation = {
@@ -337,44 +410,62 @@ fun AppNavigation() {
                             isShowingFullNavigation = true
                         }
                     )
-                } else if (isShowingAiAssistant) {
-                    AiAssistantScreen(
-                        onBack = { isShowingAiAssistant = false },
-                        onOpenTripPlanner = {
-                            isShowingAiAssistant = false
-                            isShowingAiPlanner = true
-                        },
-                        onOpenSavedPlans = {
-                            isShowingAiAssistant = false
-                            isShowingAiSavedPlans = true
-                        },
-                        onViewPlan = { plan ->
-                            activePlanForViewing = plan
-                        },
-                        onOpenMatchScreen = {
-                            isShowingAiAssistant = false
-                            navigateToTab("match")
-                        },
-                        onStartNavigation = { start, dest ->
-                            isShowingAiAssistant = false
-                            navTripId = 1
-                            navStartCity = start
-                            navDestCity = dest
-                            navMeetingCity = ""
-                            navStartCoords = null
-                            navDestCoords = null
-                            navPrecomputedRoute = null
-                            isShowingFullNavigation = true
-                        },
-                        onOpenEmergencySos = {
-                            isShowingAiAssistant = false
-                            isShowingEmergencySos = true
-                        },
-                        onOpenDiscoverDestinations = {
-                            isShowingAiAssistant = false
-                            isShowingDestinationDiscovery = true
-                        }
-                    )
+                } else if (isShowingAiIntelligence) {
+                    val activeMod = activeAiModule
+                    when (activeMod) {
+                        null -> com.example.routemate.screens.ai.AiIntelligenceDashboardScreen(
+                            onBack = { isShowingAiIntelligence = false },
+                            onOpenModule = { mod -> activeAiModule = mod },
+                            onOpenStructuredTripPlanner = {
+                                activeAiModule = null
+                                isShowingAiIntelligence = false
+                                isShowingAiPlanner = true
+                            },
+                            onOpenSavedPlans = {
+                                activeAiModule = null
+                                isShowingAiIntelligence = false
+                                isShowingAiSavedPlans = true
+                            }
+                        )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.RIDER_MATCHING ->
+                            com.example.routemate.screens.ai.RiderMatchingAiScreen(
+                                onBack = { activeAiModule = null },
+                                onOpenRidersTab = {
+                                    activeAiModule = null
+                                    isShowingAiIntelligence = false
+                                    navigateToTab("match")
+                                }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.BEST_TIME_TO_RIDE ->
+                            com.example.routemate.screens.ai.BestTimeToRideScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.TRIP_COST_PREDICTOR ->
+                            com.example.routemate.screens.ai.TripCostPredictionScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.RIDING_BEHAVIOUR ->
+                            com.example.routemate.screens.ai.RidingBehaviourScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.AUTO_TEAM_BUILDER ->
+                            com.example.routemate.screens.ai.AutoTeamBuilderScreen(
+                                onBack = { activeAiModule = null },
+                                onOpenTeamsTab = {
+                                    activeAiModule = null
+                                    isShowingAiIntelligence = false
+                                    navigateToTab("teams")
+                                }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.TRUST_AND_SAFETY ->
+                            com.example.routemate.screens.ai.TrustAndSafetyScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.MEETING_POINT_ETA ->
+                            com.example.routemate.screens.ai.MeetingPointPredictionScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                    }
                 } else if (selectedRideRequestId != null) {
                     RideRequestDetailsScreen(
                         requestId = selectedRideRequestId!!,
@@ -510,7 +601,7 @@ fun AppNavigation() {
                         onBack = { isShowingTripDetails = false },
                         onOpenEmergencySos = { isShowingEmergencySos = true },
                         onStartLiveNavigation = {
-                            navTripId = (rider?.id ?: team?.id ?: "1").toIntOrNull() ?: 1
+                            navTripId = rider?.teamId ?: team?.id?.toIntOrNull() ?: rider?.id?.toIntOrNull() ?: 1
                             navStartCity = startingPoint
                             navDestCity = destination
                             navMeetingCity = meetingPoint
@@ -518,7 +609,13 @@ fun AppNavigation() {
                             navDestCoords = null
                             navPrecomputedRoute = null
                             isShowingFullNavigation = true
-                        }
+                        },
+                        isTeam = team != null && rider == null,
+                        initialIsMember = team?.isMember == true,
+                        initialIsRequested = team?.isRequested == true,
+                        initialIsOwnTeam = team != null && rider == null && currentUserId > 0 && team.leaderId == currentUserId,
+                        isProfileCompleted = isProfileCompleted,
+                        onCompleteProfileClick = { isShowingCreateProfile = true }
                     )
                 } else {
                     HorizontalPager(
@@ -535,23 +632,27 @@ fun AppNavigation() {
                                 isTabActive = pagerState.currentPage == 0,
                                 onOpenEmergencySos = { isShowingEmergencySos = true },
                                 onOpenIncomingRequests = { isShowingIncomingRequests = true },
-                                onOpenAiAssistant = {
+                                onOpenAiIntelligence = {
                                     isShowingAiPlanner = false
                                     isShowingDestinationDiscovery = false
-                                    isShowingAiAssistant = true
+                                    activeAiModule = null
+                                    isShowingAiIntelligence = true
                                 },
                                 onOpenAiPlanner = {
-                                    isShowingAiAssistant = false
+                                    activeAiModule = null
+                                    isShowingAiIntelligence = false
                                     isShowingDestinationDiscovery = false
                                     isShowingAiPlanner = true
                                 },
                                 onOpenAiSavedPlans = {
-                                    isShowingAiAssistant = false
+                                    activeAiModule = null
+                                    isShowingAiIntelligence = false
                                     isShowingAiPlanner = false
                                     isShowingAiSavedPlans = true
                                 },
                                 onOpenDiscoverDestinations = { prefill ->
-                                    isShowingAiAssistant = false
+                                    activeAiModule = null
+                                    isShowingAiIntelligence = false
                                     if (prefill != null) {
                                         prefilledDestinationForPlanner = prefill
                                         isShowingAiPlanner = true
@@ -568,7 +669,9 @@ fun AppNavigation() {
                                 },
                                 onOpenIncomingRequests = { isShowingIncomingRequests = true },
                                 onOpenSentRequests = { isShowingSentRequests = true },
-                                onOpenConnections = { isShowingConnections = true }
+                                onOpenConnections = { isShowingConnections = true },
+                                isProfileCompleted = isProfileCompleted,
+                                onCompleteProfileClick = { isShowingCreateProfile = true }
                             )
                             2 -> TeamsScreen(
                                 onSelectTeam = { team ->
@@ -581,7 +684,9 @@ fun AppNavigation() {
                                 },
                                 onOpenBudget = { team ->
                                     selectedBudgetTeam = team
-                                }
+                                },
+                                isProfileCompleted = isProfileCompleted,
+                                onCompleteProfileClick = { isShowingCreateProfile = true }
                             )
                             3 -> LearnScreen()
                             4 -> ProfileScreen(
@@ -592,12 +697,15 @@ fun AppNavigation() {
                                     isShowingReviews = true
                                 },
                                 onOpenEmergencySos = { isShowingEmergencySos = true },
-                                onOpenEmergencyHistory = { isShowingEmergencyHistory = true }
+                                onOpenEmergencyHistory = { isShowingEmergencyHistory = true },
+                                onCompleteProfileClick = { isShowingCreateProfile = true }
                             )
                         }
                     }
                 }
             }
+        }
+        }
         }
     }
 }

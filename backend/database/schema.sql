@@ -1,441 +1,693 @@
-CREATE DATABASE IF NOT EXISTS routemate_db
-CHARACTER SET utf8mb4
-COLLATE utf8mb4_unicode_ci;
-
-USE routemate_db;
+-- RouteMate Canonical MySQL / MariaDB Schema (v2.0 - Unified & Fresh-DB Safe)
+-- Uses active connection database (set via DB_DATABASE or USE before sourcing).
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
 
 -- 1. USERS
-CREATE TABLE users (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    email VARCHAR(150) NOT NULL UNIQUE,
-    phone VARCHAR(20) UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
-
--- 2. RIDER PROFILES
-CREATE TABLE rider_profiles (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT UNSIGNED NOT NULL UNIQUE,
-    city VARCHAR(100),
-    state VARCHAR(100),
-    bio TEXT,
-    experience_level ENUM(
-        'Beginner',
-        'Intermediate',
-        'Experienced'
-    ) DEFAULT 'Beginner',
-    years_experience INT UNSIGNED DEFAULT 0,
-    motorcycle_brand VARCHAR(100),
-    motorcycle_model VARCHAR(100),
-    engine_cc INT UNSIGNED,
-    riding_styles JSON,
-    preferred_budget DECIMAL(10,2),
-    profile_image VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ON UPDATE CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (user_id) REFERENCES users(id)
-        ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- 3. POPULAR DESTINATIONS
-CREATE TABLE popular_destinations (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(150) NOT NULL,
-    state VARCHAR(100),
-    description TEXT,
-    image_url VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
-
--- 4. TRIPS
-CREATE TABLE trips (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    creator_id BIGINT UNSIGNED NOT NULL,
-    title VARCHAR(150) NOT NULL,
-    start_location VARCHAR(150) NOT NULL,
-    destination VARCHAR(150) NOT NULL,
-    start_date DATE NOT NULL,
-    end_date DATE NOT NULL,
-    distance_km DECIMAL(10,2),
-    budget DECIMAL(10,2),
-    description TEXT,
-    experience_required ENUM(
-        'Beginner',
-        'Intermediate',
-        'Experienced',
-        'Any'
-    ) DEFAULT 'Any',
-    status ENUM(
-        'Open',
-        'Full',
-        'Completed',
-        'Cancelled'
-    ) DEFAULT 'Open',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (creator_id) REFERENCES users(id),
-
-    INDEX idx_trip_destination (destination),
-    INDEX idx_trip_dates (start_date, end_date)
-) ENGINE=InnoDB;
-
--- 5. TEAMS
-CREATE TABLE teams (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    creator_id BIGINT UNSIGNED NOT NULL,
-    trip_id BIGINT UNSIGNED NULL,
-    team_name VARCHAR(150) NOT NULL,
-    start_location VARCHAR(150) NOT NULL,
-    destination VARCHAR(150) NOT NULL,
-    start_date DATE NOT NULL,
-    end_date DATE NOT NULL,
-    budget DECIMAL(10,2),
-    max_members INT UNSIGNED NOT NULL DEFAULT 6,
-    description TEXT,
-    status ENUM(
-        'Open',
-        'Full',
-        'Completed',
-        'Cancelled'
-    ) DEFAULT 'Open',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (creator_id) REFERENCES users(id),
-    FOREIGN KEY (trip_id) REFERENCES trips(id)
-        ON DELETE SET NULL,
-
-    INDEX idx_team_destination (destination),
-    INDEX idx_team_status (status)
-) ENGINE=InnoDB;
-
--- 6. TEAM MEMBERS
-CREATE TABLE team_members (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    team_id BIGINT UNSIGNED NOT NULL,
-    user_id BIGINT UNSIGNED NOT NULL,
-    role ENUM('Leader', 'Member') DEFAULT 'Member',
-    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (team_id) REFERENCES teams(id)
-        ON DELETE CASCADE,
-
-    FOREIGN KEY (user_id) REFERENCES users(id)
-        ON DELETE CASCADE,
-
-    UNIQUE KEY unique_team_member (team_id, user_id)
-) ENGINE=InnoDB;
-
--- 7. TEAM JOIN REQUESTS
-CREATE TABLE team_join_requests (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    team_id BIGINT UNSIGNED NOT NULL,
-    user_id BIGINT UNSIGNED NOT NULL,
-    message TEXT,
-    status ENUM(
-        'Pending',
-        'Approved',
-        'Rejected',
-        'Cancelled'
-    ) DEFAULT 'Pending',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ON UPDATE CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (team_id) REFERENCES teams(id)
-        ON DELETE CASCADE,
-
-    FOREIGN KEY (user_id) REFERENCES users(id)
-        ON DELETE CASCADE,
-
-    INDEX idx_join_request (team_id, user_id, status)
-) ENGINE=InnoDB;
-
--- 8. NOTIFICATIONS
-CREATE TABLE notifications (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT UNSIGNED NOT NULL,
-    title VARCHAR(150) NOT NULL,
-    message TEXT NOT NULL,
-    type VARCHAR(50),
-    is_read BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (user_id) REFERENCES users(id)
-        ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- 9. LEARNING RESOURCES
-CREATE TABLE learning_resources (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    title VARCHAR(200) NOT NULL,
-    category VARCHAR(100),
-    description TEXT,
-    content LONGTEXT,
-    difficulty ENUM(
-        'Beginner',
-        'Intermediate',
-        'Advanced'
-    ) DEFAULT 'Beginner',
-    image_url VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
-
--- 10. LEARNING PROGRESS
-CREATE TABLE learning_progress (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT UNSIGNED NOT NULL,
-    resource_id BIGINT UNSIGNED NOT NULL,
-    completed BOOLEAN DEFAULT FALSE,
-    completed_at TIMESTAMP NULL,
-
-    FOREIGN KEY (user_id) REFERENCES users(id)
-        ON DELETE CASCADE,
-
-    FOREIGN KEY (resource_id) REFERENCES learning_resources(id)
-        ON DELETE CASCADE,
-
-    UNIQUE KEY unique_learning_progress (user_id, resource_id)
-) ENGINE=InnoDB;
-
--- ============================================================
--- 10. RIDER VERIFICATIONS
--- ============================================================
-CREATE TABLE IF NOT EXISTS rider_verifications (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    verification_status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
-    document_type VARCHAR(50) NOT NULL DEFAULT 'Driving Licence',
-    license_number_masked VARCHAR(50) DEFAULT NULL,
-    id_document_path VARCHAR(255) DEFAULT NULL,
-    vehicle_rc_path VARCHAR(255) DEFAULT NULL,
-    selfie_path VARCHAR(255) DEFAULT NULL,
-    reviewed_by_admin_id INT DEFAULT NULL,
-    rejection_reason TEXT DEFAULT NULL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    reviewed_at DATETIME DEFAULT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (reviewed_by_admin_id) REFERENCES users(id) ON DELETE SET NULL
-) ENGINE=InnoDB;
-
--- ============================================================
--- 11. RIDER REVIEWS
--- ============================================================
-CREATE TABLE IF NOT EXISTS rider_reviews (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    reviewer_id INT NOT NULL,
-    reviewed_user_id INT NOT NULL,
-    trip_id INT DEFAULT NULL,
-    rating DECIMAL(2,1) NOT NULL,
-    review_text TEXT DEFAULT NULL,
-    is_reported TINYINT(1) NOT NULL DEFAULT 0,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (reviewed_user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE SET NULL,
-    UNIQUE KEY unique_review (reviewer_id, reviewed_user_id, trip_id)
-) ENGINE=InnoDB;
-
--- ============================================================
--- 12. EMERGENCY CONTACTS
--- ============================================================
-CREATE TABLE IF NOT EXISTS emergency_contacts (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    contact_name VARCHAR(100) NOT NULL,
-    phone VARCHAR(30) NOT NULL,
-    relationship VARCHAR(50) NOT NULL DEFAULT 'Family',
-    is_primary TINYINT(1) NOT NULL DEFAULT 0,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- ============================================================
--- 13. EMERGENCY ALERTS
--- ============================================================
-CREATE TABLE IF NOT EXISTS emergency_alerts (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    emergency_type VARCHAR(50) NOT NULL DEFAULT 'General SOS',
-    latitude DECIMAL(10,7) DEFAULT NULL,
-    longitude DECIMAL(10,7) DEFAULT NULL,
-    address VARCHAR(255) DEFAULT NULL,
-    message TEXT DEFAULT NULL,
-    alert_status ENUM('active','cancelled','resolved') NOT NULL DEFAULT 'active',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    cancelled_at DATETIME DEFAULT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- ============================================================
--- 14. EMERGENCY ALERT RECIPIENTS
--- ============================================================
-CREATE TABLE IF NOT EXISTS emergency_alert_recipients (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    alert_id INT NOT NULL,
-    recipient_contact_id INT DEFAULT NULL,
-    recipient_name VARCHAR(100) NOT NULL,
-    recipient_phone VARCHAR(30) NOT NULL,
-    delivery_status ENUM('queued','sent','delivered','failed') NOT NULL DEFAULT 'sent',
-    notified_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (alert_id) REFERENCES emergency_alerts(id) ON DELETE CASCADE,
-    FOREIGN KEY (recipient_contact_id) REFERENCES emergency_contacts(id) ON DELETE SET NULL
-) ENGINE=InnoDB;
-
--- ============================================================
--- 15. RIDER CONNECTION REQUESTS
--- ============================================================
-CREATE TABLE IF NOT EXISTS rider_connection_requests (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    sender_id INT NOT NULL,
-    receiver_id INT NOT NULL,
-    trip_id INT DEFAULT NULL,
-    start_location VARCHAR(100) NOT NULL DEFAULT 'Chennai',
-    destination VARCHAR(100) NOT NULL,
-    travel_date VARCHAR(50) NOT NULL,
-    proposed_budget INT NOT NULL DEFAULT 0,
-    message TEXT DEFAULT NULL,
-    status ENUM('pending', 'accepted', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    responded_at DATETIME DEFAULT NULL,
-    FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE SET NULL
-) ENGINE=InnoDB;
-
--- ============================================================
--- 16. LIVE TRIP RIDER LOCATIONS
--- ============================================================
-CREATE TABLE IF NOT EXISTS trip_rider_locations (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    trip_id INT NOT NULL,
-    user_id INT NOT NULL,
-    latitude DOUBLE NOT NULL,
-    longitude DOUBLE NOT NULL,
-    speed FLOAT DEFAULT 0.0,
-    bearing FLOAT DEFAULT 0.0,
-    accuracy FLOAT DEFAULT 0.0,
-    is_sharing TINYINT(1) DEFAULT 1,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uk_trip_user (trip_id, user_id),
-    INDEX idx_trip_sharing_updated (trip_id, is_sharing, updated_at),
-    FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE CASCADE,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- ============================================================
--- 17. AI CONVERSATIONS TABLE
--- ============================================================
-CREATE TABLE IF NOT EXISTS ai_conversations (
-    id INT(11) AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT UNSIGNED NOT NULL,
-    title VARCHAR(255) NOT NULL DEFAULT 'Trip Planning Conversation',
-    context_json LONGTEXT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX (user_id),
-    CONSTRAINT fk_ai_conv_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+CREATE TABLE IF NOT EXISTS `users` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `email` varchar(191) NOT NULL,
+    `password_hash` varchar(255) NOT NULL,
+    `full_name` varchar(100) NOT NULL,
+    `phone_number` varchar(30) DEFAULT NULL,
+    `age` int(11) DEFAULT NULL,
+    `city_state` varchar(100) DEFAULT NULL,
+    `bio` text DEFAULT NULL,
+    `avatar_url` varchar(255) DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    `is_verified` tinyint(1) NOT NULL DEFAULT 0,
+    `role` varchar(20) NOT NULL DEFAULT 'user',
+    `theme_preference` varchar(20) DEFAULT 'system',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `email` (`email`),
+    KEY `idx_users_email` (`email`),
+    KEY `idx_users_phone` (`phone_number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================
--- 18. AI MESSAGES TABLE
--- ============================================================
-CREATE TABLE IF NOT EXISTS ai_messages (
-    id INT(11) AUTO_INCREMENT PRIMARY KEY,
-    conversation_id INT(11) NOT NULL,
-    sender_type ENUM('user', 'assistant') NOT NULL,
-    message TEXT NOT NULL,
-    intent VARCHAR(50) DEFAULT 'GENERAL',
-    payload_json LONGTEXT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX (conversation_id),
-    CONSTRAINT fk_ai_msg_conv FOREIGN KEY (conversation_id) REFERENCES ai_conversations(id) ON DELETE CASCADE
+-- 2. REVOKED TOKENS (JWT Logout & Rotation Blacklist)
+CREATE TABLE IF NOT EXISTS `revoked_tokens` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `token_hash` char(64) NOT NULL,
+    `user_id` int(11) NOT NULL,
+    `expires_at` datetime NOT NULL,
+    `revoked_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_token_hash` (`token_hash`),
+    KEY `idx_rt_expires` (`expires_at`),
+    KEY `fk_rt_user` (`user_id`),
+    CONSTRAINT `fk_rt_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================
--- 19. SAVED AI TRIP PLANS TABLE
--- ============================================================
-CREATE TABLE IF NOT EXISTS ai_trip_plans (
-    id INT(11) AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT UNSIGNED NOT NULL,
-    title VARCHAR(255) NOT NULL,
-    start_location VARCHAR(255) NOT NULL,
-    destination VARCHAR(255) NOT NULL,
-    start_lat DECIMAL(10, 7) NULL,
-    start_lon DECIMAL(10, 7) NULL,
-    dest_lat DECIMAL(10, 7) NULL,
-    dest_lon DECIMAL(10, 7) NULL,
-    travel_date VARCHAR(50) NULL,
-    return_date VARCHAR(50) NULL,
-    travel_days INT DEFAULT 1,
-    bike_model VARCHAR(150) NULL,
-    bike_mileage DECIMAL(6, 2) DEFAULT 35.00,
-    fuel_price DECIMAL(6, 2) DEFAULT 102.00,
-    budget DECIMAL(10, 2) DEFAULT 5000.00,
-    number_of_riders INT DEFAULT 1,
-    route_data LONGTEXT NULL,
-    weather_data LONGTEXT NULL,
-    budget_breakdown LONGTEXT NULL,
-    nearby_places LONGTEXT NULL,
-    recommendations LONGTEXT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX (user_id),
-    CONSTRAINT fk_ai_plan_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+-- 3. RIDER PROFILES
+CREATE TABLE IF NOT EXISTS `rider_profiles` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `riding_experience` enum('Beginner','Intermediate','Experienced') DEFAULT NULL,
+    `years_experience` int(11) DEFAULT NULL,
+    `motorcycle_brand` varchar(80) DEFAULT NULL,
+    `motorcycle_model` varchar(100) DEFAULT NULL,
+    `motorcycle_brand_model` varchar(100) DEFAULT NULL,
+    `motorcycle_cc` int(11) DEFAULT NULL,
+    `motorcycle_registration_number` varchar(30) DEFAULT NULL,
+    `riding_styles` text DEFAULT NULL,
+    `typical_distance` varchar(100) DEFAULT NULL,
+    `preferred_destinations` text DEFAULT NULL,
+    `preferred_group_size` varchar(100) DEFAULT NULL,
+    `is_open_to_teams` tinyint(1) NOT NULL DEFAULT 1,
+    `is_willing_to_mentor` tinyint(1) NOT NULL DEFAULT 1,
+    `min_budget` int(11) DEFAULT NULL,
+    `max_budget` int(11) DEFAULT NULL,
+    `preferred_duration` varchar(100) DEFAULT NULL,
+    `preferred_departure_time` varchar(100) DEFAULT NULL,
+    `travel_pace` varchar(50) DEFAULT NULL,
+    `accommodation_preference` varchar(50) DEFAULT NULL,
+    `starting_city` varchar(100) DEFAULT NULL,
+    `helmet_gear_confirmed` tinyint(1) NOT NULL DEFAULT 1,
+    `emergency_contact_name` varchar(100) DEFAULT NULL,
+    `emergency_contact_phone` varchar(30) DEFAULT NULL,
+    `preferred_language` varchar(100) DEFAULT NULL,
+    `share_live_location` tinyint(1) NOT NULL DEFAULT 1,
+    `agree_safety_guidelines` tinyint(1) NOT NULL DEFAULT 1,
+    `profile_completed` tinyint(1) NOT NULL DEFAULT 0,
+    `profile_completed_at` timestamp NULL DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `user_id` (`user_id`),
+    KEY `idx_rider_profiles_completed` (`profile_completed`),
+    CONSTRAINT `fk_profiles_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================
--- 20. GEOCODING CACHE TABLE
--- ============================================================
-CREATE TABLE IF NOT EXISTS geocoding_cache (
-    id INT(11) AUTO_INCREMENT PRIMARY KEY,
-    query_key VARCHAR(255) NOT NULL UNIQUE,
-    lat DECIMAL(10, 7) NOT NULL,
-    lon DECIMAL(10, 7) NOT NULL,
-    display_name VARCHAR(500) NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- 4. POPULAR DESTINATIONS
+CREATE TABLE IF NOT EXISTS `popular_destinations` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `name` varchar(100) NOT NULL,
+    `description` text NOT NULL,
+    `image_tag` varchar(50) NOT NULL DEFAULT 'dest_default',
+    `state` varchar(50) NOT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `subtitle` varchar(255) DEFAULT '',
+    `region` varchar(100) DEFAULT 'India',
+    `category` varchar(80) DEFAULT 'Mountain & Hill',
+    `latitude` decimal(10,7) DEFAULT NULL,
+    `longitude` decimal(10,7) DEFAULT NULL,
+    `altitude_meters` int(11) DEFAULT 0,
+    `difficulty` enum('Easy','Moderate','Challenging','Extreme Adventure') DEFAULT 'Moderate',
+    `recommended_seasons` varchar(120) DEFAULT 'All Year',
+    `best_months` varchar(120) DEFAULT 'Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec',
+    `road_accessibility` varchar(255) DEFAULT 'Paved roads accessible by motorcycle',
+    `permit_required` varchar(180) DEFAULT 'None',
+    `acclimatization_warning` text DEFAULT NULL,
+    `weather_advisory` text DEFAULT NULL,
+    `estimated_budget_min` int(11) DEFAULT 3000,
+    `estimated_budget_max` int(11) DEFAULT 12000,
+    `popularity_score` int(11) DEFAULT 85,
+    `image_url` varchar(255) DEFAULT '',
+    `is_featured` tinyint(1) DEFAULT 1,
+    `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_dest_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================
--- 21. ROUTE CACHE TABLE
--- ============================================================
-CREATE TABLE IF NOT EXISTS route_cache (
-    id INT(11) AUTO_INCREMENT PRIMARY KEY,
-    route_key VARCHAR(255) NOT NULL UNIQUE,
-    response_json LONGTEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- 5. USER FAVORITE DESTINATIONS
+CREATE TABLE IF NOT EXISTS `user_favorite_destinations` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `destination_id` int(11) NOT NULL,
+    `created_at` datetime DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_user_dest` (`user_id`,`destination_id`),
+    KEY `destination_id` (`destination_id`),
+    CONSTRAINT `user_favorite_destinations_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `user_favorite_destinations_ibfk_2` FOREIGN KEY (`destination_id`) REFERENCES `popular_destinations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================
--- 22. WEATHER CACHE TABLE
--- ============================================================
-CREATE TABLE IF NOT EXISTS weather_cache (
-    id INT(11) AUTO_INCREMENT PRIMARY KEY,
-    weather_key VARCHAR(255) NOT NULL UNIQUE,
-    response_json LONGTEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- 6. TRIPS
+CREATE TABLE IF NOT EXISTS `trips` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `creator_id` int(11) NOT NULL,
+    `title` varchar(150) NOT NULL,
+    `destination` varchar(100) NOT NULL,
+    `starting_point` varchar(100) NOT NULL,
+    `dates` varchar(100) NOT NULL,
+    `distance` varchar(50) NOT NULL,
+    `duration` varchar(50) NOT NULL,
+    `budget` int(11) NOT NULL,
+    `meeting_point` varchar(255) NOT NULL,
+    `meeting_point_lat` decimal(10,7) DEFAULT NULL,
+    `meeting_point_lng` decimal(10,7) DEFAULT NULL,
+    `level_required` enum('Any','Beginner','Intermediate','Experienced') NOT NULL DEFAULT 'Any',
+    `description` text NOT NULL,
+    `rider_count_display` varchar(50) NOT NULL DEFAULT '1 rider',
+    `max_capacity` int(11) NOT NULL DEFAULT 6,
+    `current_joined` int(11) NOT NULL DEFAULT 1,
+    `status` enum('open','full','completed','cancelled') NOT NULL DEFAULT 'open',
+    `trip_phase` enum('PLANNING','TO_MEETING_POINT','TO_DESTINATION','COMPLETED') NOT NULL DEFAULT 'PLANNING',
+    `linked_team_id` int(11) DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_trips_destination` (`destination`),
+    KEY `idx_trips_budget` (`budget`),
+    KEY `idx_trips_level` (`level_required`),
+    KEY `idx_trips_linked_team` (`linked_team_id`),
+    KEY `fk_trips_creator` (`creator_id`),
+    CONSTRAINT `fk_trips_creator` FOREIGN KEY (`creator_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================
--- 23. AI FEEDBACK TABLE
--- ============================================================
-CREATE TABLE IF NOT EXISTS ai_feedback (
-    id INT(11) AUTO_INCREMENT PRIMARY KEY,
-    user_id BIGINT UNSIGNED NOT NULL,
-    message_id INT(11) NULL,
-    conversation_id INT(11) NULL,
-    rating ENUM('up', 'down') NOT NULL,
-    comment TEXT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX (user_id),
-    INDEX (message_id),
-    INDEX (conversation_id),
-    CONSTRAINT fk_ai_fb_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+-- 7. TEAMS
+CREATE TABLE IF NOT EXISTS `teams` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `leader_id` int(11) NOT NULL,
+    `name` varchar(100) NOT NULL,
+    `destination` varchar(100) NOT NULL,
+    `starting_point` varchar(100) NOT NULL,
+    `route_itinerary` varchar(255) NOT NULL,
+    `dates` varchar(100) NOT NULL,
+    `distance` varchar(50) NOT NULL,
+    `duration` varchar(50) NOT NULL,
+    `budget` int(11) NOT NULL,
+    `members` int(11) NOT NULL DEFAULT 1,
+    `target` int(11) NOT NULL DEFAULT 6,
+    `level_required` varchar(50) NOT NULL DEFAULT 'All levels',
+    `description` text NOT NULL,
+    `meeting_point` varchar(255) NOT NULL,
+    `meeting_point_lat` decimal(10,7) DEFAULT NULL,
+    `meeting_point_lng` decimal(10,7) DEFAULT NULL,
+    `status` enum('open','full','active','completed') NOT NULL DEFAULT 'open',
+    `trip_phase` enum('PLANNING','TO_MEETING_POINT','TO_DESTINATION','COMPLETED') NOT NULL DEFAULT 'PLANNING',
+    `linked_trip_id` int(11) DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_teams_destination` (`destination`),
+    KEY `idx_teams_budget` (`budget`),
+    KEY `idx_teams_linked_trip` (`linked_trip_id`),
+    KEY `fk_teams_leader` (`leader_id`),
+    CONSTRAINT `fk_teams_leader` FOREIGN KEY (`leader_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 8. TEAM MEMBERS
+CREATE TABLE IF NOT EXISTS `team_members` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `team_id` int(11) NOT NULL,
+    `user_id` int(11) NOT NULL,
+    `role` enum('leader','member') NOT NULL DEFAULT 'member',
+    `status` enum('pending','approved','rejected') NOT NULL DEFAULT 'approved',
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `unique_team_user` (`team_id`,`user_id`),
+    KEY `fk_team_members_user` (`user_id`),
+    CONSTRAINT `fk_team_members_team` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_team_members_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 9. TEAM JOIN REQUESTS
+CREATE TABLE IF NOT EXISTS `team_join_requests` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `team_id` int(11) NOT NULL,
+    `user_id` int(11) NOT NULL,
+    `message` text DEFAULT NULL,
+    `status` enum('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_tjr_team_user` (`team_id`,`user_id`),
+    KEY `idx_tjr_team` (`team_id`),
+    KEY `idx_tjr_user` (`user_id`),
+    CONSTRAINT `fk_tjr_team` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_tjr_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 10. TRIP REQUESTS
+CREATE TABLE IF NOT EXISTS `trip_requests` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `trip_id` int(11) NOT NULL,
+    `user_id` int(11) NOT NULL,
+    `status` enum('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+    `message` varchar(255) DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `unique_trip_user` (`trip_id`,`user_id`),
+    KEY `fk_trip_requests_user` (`user_id`),
+    CONSTRAINT `fk_trip_requests_trip` FOREIGN KEY (`trip_id`) REFERENCES `trips` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_trip_requests_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 11. NOTIFICATIONS
+CREATE TABLE IF NOT EXISTS `notifications` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `title` varchar(100) NOT NULL,
+    `message` text NOT NULL,
+    `type` enum('ride_invite','trip_invite','weather_alert','team_chat','system') NOT NULL DEFAULT 'system',
+    `is_read` tinyint(1) NOT NULL DEFAULT 0,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_notifications_user` (`user_id`),
+    CONSTRAINT `fk_notifications_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 12. LEARNING RESOURCES
+CREATE TABLE IF NOT EXISTS `learning_resources` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `icon` varchar(20) NOT NULL DEFAULT '🏍️',
+    `title` varchar(100) NOT NULL,
+    `summary` text NOT NULL,
+    `category` varchar(50) NOT NULL DEFAULT 'Safety',
+    `display_order` int(11) NOT NULL DEFAULT 0,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_lr_title` (`title`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. LEARNING PROGRESS
+CREATE TABLE IF NOT EXISTS `learning_progress` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `resource_id` int(11) NOT NULL,
+    `completed` tinyint(1) NOT NULL DEFAULT 1,
+    `completed_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `unique_learning_progress` (`user_id`,`resource_id`),
+    KEY `fk_lp_resource` (`resource_id`),
+    CONSTRAINT `fk_lp_resource` FOREIGN KEY (`resource_id`) REFERENCES `learning_resources` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lp_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. TEAM MESSAGES & BUDGET SPLITTER
+CREATE TABLE IF NOT EXISTS `team_messages` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `team_id` int(11) NOT NULL,
+    `sender_id` int(11) NOT NULL,
+    `message` text NOT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_tm_team_created` (`team_id`,`created_at`),
+    KEY `idx_tm_sender` (`sender_id`),
+    CONSTRAINT `fk_tm_sender` FOREIGN KEY (`sender_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_tm_team` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `team_expenses` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `team_id` int(11) NOT NULL,
+    `paid_by` int(11) NOT NULL,
+    `title` varchar(150) NOT NULL,
+    `category` varchar(50) NOT NULL DEFAULT 'Other',
+    `amount` decimal(10,2) NOT NULL,
+    `expense_date` date NOT NULL,
+    `notes` text DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_te_team` (`team_id`),
+    KEY `idx_te_payer` (`paid_by`),
+    CONSTRAINT `fk_te_payer` FOREIGN KEY (`paid_by`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_te_team` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `expense_splits` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `expense_id` int(11) NOT NULL,
+    `user_id` int(11) NOT NULL,
+    `share_amount` decimal(10,2) NOT NULL,
+    `settlement_status` enum('pending','settled') NOT NULL DEFAULT 'pending',
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_es_expense` (`expense_id`),
+    KEY `idx_es_user` (`user_id`),
+    CONSTRAINT `fk_es_expense` FOREIGN KEY (`expense_id`) REFERENCES `team_expenses` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_es_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. RIDER VERIFICATIONS & DOCUMENTS
+CREATE TABLE IF NOT EXISTS `rider_verifications` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `full_name` varchar(100) NOT NULL,
+    `document_type` varchar(50) NOT NULL DEFAULT 'Driving Licence',
+    `license_number` varchar(100) DEFAULT NULL,
+    `id_document_path` varchar(255) NOT NULL DEFAULT '',
+    `vehicle_rc_path` varchar(255) DEFAULT NULL,
+    `selfie_path` varchar(255) DEFAULT NULL,
+    `face_check_status` varchar(40) DEFAULT NULL,
+    `face_similarity_score` float DEFAULT NULL,
+    `consent_given` tinyint(1) NOT NULL DEFAULT 0,
+    `verification_status` enum('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+    `rejection_reason` text DEFAULT NULL,
+    `reviewed_by` int(11) DEFAULT NULL,
+    `submitted_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `reviewed_at` datetime DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_rv_user` (`user_id`),
+    KEY `idx_rv_status` (`verification_status`),
+    KEY `fk_rv_reviewer` (`reviewed_by`),
+    CONSTRAINT `fk_rv_reviewer` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+    CONSTRAINT `fk_rv_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `verification_documents` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `verification_id` int(11) DEFAULT NULL,
+    `doc_slot` enum('driving_licence','motorcycle_rc','selfie') NOT NULL,
+    `document_type` varchar(60) NOT NULL DEFAULT 'Driving Licence',
+    `original_filename` varchar(255) NOT NULL,
+    `stored_filename` varchar(255) NOT NULL,
+    `file_path` varchar(255) NOT NULL,
+    `mime_type` varchar(100) NOT NULL,
+    `file_size` int(11) NOT NULL DEFAULT 0,
+    `status` enum('uploaded','pending','approved','rejected') NOT NULL DEFAULT 'uploaded',
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_vd_user_slot` (`user_id`,`doc_slot`),
+    KEY `idx_vd_verification` (`verification_id`),
+    CONSTRAINT `fk_vd_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vd_verification` FOREIGN KEY (`verification_id`) REFERENCES `rider_verifications` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 16. RIDER REVIEWS
+CREATE TABLE IF NOT EXISTS `rider_reviews` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `reviewer_id` int(11) NOT NULL,
+    `reviewed_user_id` int(11) NOT NULL,
+    `trip_id` int(11) DEFAULT NULL,
+    `rating` decimal(2,1) NOT NULL,
+    `review_text` text DEFAULT NULL,
+    `is_reported` tinyint(1) NOT NULL DEFAULT 0,
+    `is_flagged_spam` tinyint(1) NOT NULL DEFAULT 0,
+    `spam_reason` varchar(255) DEFAULT NULL,
+    `sentiment_tags` varchar(255) DEFAULT NULL,
+    `report_reason` text DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_rr_reviewed` (`reviewed_user_id`),
+    KEY `idx_rr_reviewer` (`reviewer_id`),
+    KEY `idx_rr_trip` (`trip_id`),
+    CONSTRAINT `fk_rr_reviewed` FOREIGN KEY (`reviewed_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_rr_reviewer` FOREIGN KEY (`reviewer_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_rr_trip` FOREIGN KEY (`trip_id`) REFERENCES `trips` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 17. EMERGENCY CONTACTS & SOS ALERTS
+CREATE TABLE IF NOT EXISTS `emergency_contacts` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `contact_name` varchar(100) NOT NULL,
+    `phone` varchar(30) NOT NULL,
+    `relationship` varchar(50) NOT NULL DEFAULT 'Family',
+    `is_primary` tinyint(1) NOT NULL DEFAULT 0,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_ec_user` (`user_id`),
+    CONSTRAINT `fk_ec_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `emergency_alerts` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `emergency_type` varchar(50) NOT NULL DEFAULT 'General SOS',
+    `latitude` decimal(10,7) DEFAULT NULL,
+    `longitude` decimal(10,7) DEFAULT NULL,
+    `address` varchar(255) DEFAULT NULL,
+    `message` text DEFAULT NULL,
+    `alert_status` enum('active','cancelled','resolved') NOT NULL DEFAULT 'active',
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `cancelled_at` datetime DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_ea_user` (`user_id`),
+    KEY `idx_ea_status` (`alert_status`),
+    CONSTRAINT `fk_ea_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `emergency_alert_recipients` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `alert_id` int(11) NOT NULL,
+    `recipient_contact_id` int(11) DEFAULT NULL,
+    `recipient_name` varchar(100) NOT NULL,
+    `recipient_phone` varchar(30) NOT NULL,
+    `delivery_status` enum('queued','sent','delivered','failed') NOT NULL DEFAULT 'sent',
+    `notified_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_ear_alert` (`alert_id`),
+    KEY `fk_ear_contact` (`recipient_contact_id`),
+    CONSTRAINT `fk_ear_alert` FOREIGN KEY (`alert_id`) REFERENCES `emergency_alerts` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ear_contact` FOREIGN KEY (`recipient_contact_id`) REFERENCES `emergency_contacts` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 18. RIDER CONNECTION REQUESTS
+CREATE TABLE IF NOT EXISTS `rider_connection_requests` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `sender_id` int(11) NOT NULL,
+    `receiver_id` int(11) NOT NULL,
+    `trip_id` int(11) DEFAULT NULL,
+    `team_id` int(11) DEFAULT NULL,
+    `start_location` varchar(100) NOT NULL DEFAULT 'Starting location unavailable',
+    `destination` varchar(100) NOT NULL,
+    `travel_date` varchar(50) NOT NULL,
+    `proposed_budget` int(11) NOT NULL DEFAULT 0,
+    `message` text DEFAULT NULL,
+    `status` enum('pending','accepted','rejected','cancelled') NOT NULL DEFAULT 'pending',
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    `responded_at` datetime DEFAULT NULL,
+    `meeting_point` varchar(255) DEFAULT NULL,
+    `meeting_point_lat` decimal(10,7) DEFAULT NULL,
+    `meeting_point_lng` decimal(10,7) DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_rcr_sender` (`sender_id`),
+    KEY `idx_rcr_receiver` (`receiver_id`),
+    KEY `idx_rcr_status` (`status`),
+    KEY `idx_rcr_team` (`team_id`),
+    KEY `fk_rcr_trip` (`trip_id`),
+    CONSTRAINT `fk_rcr_receiver` FOREIGN KEY (`receiver_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_rcr_sender` FOREIGN KEY (`sender_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_rcr_team` FOREIGN KEY (`team_id`) REFERENCES `teams` (`id`) ON DELETE SET NULL,
+    CONSTRAINT `fk_rcr_trip` FOREIGN KEY (`trip_id`) REFERENCES `trips` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 19. DYNAMIC MEETING POINTS (Namespace-Separated for Trips vs Teams)
+CREATE TABLE IF NOT EXISTS `trip_meeting_points` (
+    `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+    `entity_type` enum('trip','team') NOT NULL DEFAULT 'trip',
+    `trip_id` int(11) NOT NULL,
+    `lat` double NOT NULL,
+    `lng` double NOT NULL,
+    `label` varchar(255) NOT NULL DEFAULT 'Dropped pin',
+    `status` enum('PENDING','CONFIRMED') NOT NULL DEFAULT 'PENDING',
+    `created_by` int(11) NOT NULL,
+    `suggested_by` int(11) DEFAULT NULL,
+    `accepted_by_json` text DEFAULT NULL,
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_entity_meeting_point` (`entity_type`,`trip_id`),
+    KEY `idx_trip_mp_status` (`entity_type`,`trip_id`,`status`),
+    KEY `fk_mp_creator` (`created_by`),
+    CONSTRAINT `fk_mp_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 20. LIVE RIDER LOCATIONS & HISTORY (Namespace-Separated for Trips vs Teams)
+CREATE TABLE IF NOT EXISTS `trip_rider_locations` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `entity_type` enum('trip','team') NOT NULL DEFAULT 'trip',
+    `trip_id` int(11) NOT NULL DEFAULT 0,
+    `team_id` int(11) DEFAULT NULL,
+    `user_id` int(11) NOT NULL,
+    `latitude` decimal(10,7) NOT NULL,
+    `longitude` decimal(10,7) NOT NULL,
+    `speed` float NOT NULL DEFAULT 0,
+    `bearing` float NOT NULL DEFAULT 0,
+    `accuracy` float NOT NULL DEFAULT 0,
+    `is_sharing` tinyint(1) NOT NULL DEFAULT 1,
+    `is_online` tinyint(1) NOT NULL DEFAULT 1,
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_entity_trip_user` (`entity_type`,`trip_id`,`user_id`),
+    KEY `idx_loc_trip` (`trip_id`,`is_sharing`,`updated_at`),
+    KEY `idx_loc_team` (`team_id`,`is_sharing`,`updated_at`),
+    KEY `user_id` (`user_id`),
+    CONSTRAINT `trip_rider_locations_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `trip_rider_location_history` (
+    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+    `entity_type` enum('trip','team') NOT NULL DEFAULT 'trip',
+    `trip_id` int(11) NOT NULL DEFAULT 0,
+    `team_id` int(11) DEFAULT NULL,
+    `user_id` int(11) NOT NULL,
+    `latitude` double NOT NULL,
+    `longitude` double NOT NULL,
+    `speed` float NOT NULL DEFAULT 0,
+    `bearing` float NOT NULL DEFAULT 0,
+    `accuracy` float NOT NULL DEFAULT 0,
+    `recorded_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_hist_user_trip_time` (`user_id`,`trip_id`,`recorded_at`),
+    KEY `idx_hist_user_team_time` (`user_id`,`team_id`,`recorded_at`),
+    CONSTRAINT `fk_hist_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 21. AI CONVERSATIONS, MESSAGES, PLANS, FEEDBACK & CACHES
+CREATE TABLE IF NOT EXISTS `ai_conversations` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `title` varchar(255) NOT NULL DEFAULT 'Trip Planning Conversation',
+    `context_json` longtext DEFAULT NULL,
+    `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+    `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `user_id` (`user_id`),
+    CONSTRAINT `fk_ai_conv_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ai_messages` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `conversation_id` int(11) NOT NULL,
+    `sender_type` enum('user','assistant') NOT NULL,
+    `message` text NOT NULL,
+    `intent` varchar(50) DEFAULT 'GENERAL',
+    `payload_json` longtext DEFAULT NULL,
+    `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `conversation_id` (`conversation_id`),
+    CONSTRAINT `fk_ai_msg_conv` FOREIGN KEY (`conversation_id`) REFERENCES `ai_conversations` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ai_trip_plans` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `title` varchar(255) NOT NULL,
+    `start_location` varchar(255) NOT NULL,
+    `destination` varchar(255) NOT NULL,
+    `start_lat` decimal(10,7) DEFAULT NULL,
+    `start_lon` decimal(10,7) DEFAULT NULL,
+    `dest_lat` decimal(10,7) DEFAULT NULL,
+    `dest_lon` decimal(10,7) DEFAULT NULL,
+    `travel_date` varchar(50) DEFAULT NULL,
+    `return_date` varchar(50) DEFAULT NULL,
+    `travel_days` int(11) DEFAULT 1,
+    `bike_model` varchar(150) DEFAULT NULL,
+    `bike_mileage` decimal(6,2) DEFAULT 35.00,
+    `fuel_price` decimal(6,2) DEFAULT 102.00,
+    `budget` decimal(10,2) DEFAULT 5000.00,
+    `number_of_riders` int(11) DEFAULT 1,
+    `route_data` longtext DEFAULT NULL,
+    `weather_data` longtext DEFAULT NULL,
+    `budget_breakdown` longtext DEFAULT NULL,
+    `nearby_places` longtext DEFAULT NULL,
+    `recommendations` longtext DEFAULT NULL,
+    `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+    `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `user_id` (`user_id`),
+    CONSTRAINT `fk_ai_plan_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ai_feedback` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `message_id` int(11) DEFAULT NULL,
+    `conversation_id` int(11) DEFAULT NULL,
+    `rating` enum('up','down') NOT NULL,
+    `comment` text DEFAULT NULL,
+    `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `user_id` (`user_id`),
+    KEY `message_id` (`message_id`),
+    KEY `conversation_id` (`conversation_id`),
+    CONSTRAINT `fk_ai_fb_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `geocoding_cache` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `query_key` varchar(255) NOT NULL,
+    `lat` decimal(10,7) NOT NULL,
+    `lon` decimal(10,7) NOT NULL,
+    `display_name` varchar(500) NOT NULL,
+    `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `query_key` (`query_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `route_cache` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `route_key` varchar(255) NOT NULL,
+    `response_json` longtext NOT NULL,
+    `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `route_key` (`route_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `weather_cache` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `weather_key` varchar(255) NOT NULL,
+    `response_json` longtext NOT NULL,
+    `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `weather_key` (`weather_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 22. AI INTELLIGENCE & MODERATION TABLES
+CREATE TABLE IF NOT EXISTS `ai_model_versions` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `model_name` varchar(80) NOT NULL,
+    `version` varchar(40) NOT NULL,
+    `algorithm` varchar(80) NOT NULL,
+    `training_samples` int(11) NOT NULL DEFAULT 0,
+    `baseline_metric` float DEFAULT NULL,
+    `trained_metric` float DEFAULT NULL,
+    `weights_json` longtext DEFAULT NULL,
+    `is_fallback` tinyint(1) NOT NULL DEFAULT 1,
+    `trained_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_model_name_trained` (`model_name`,`trained_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `rider_behaviour_scores` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `trip_id` int(11) DEFAULT NULL,
+    `ride_title` varchar(180) DEFAULT NULL,
+    `overall_score` int(11) NOT NULL,
+    `smoothness_score` int(11) NOT NULL,
+    `speed_discipline_score` int(11) NOT NULL,
+    `acceleration_score` int(11) NOT NULL,
+    `braking_score` int(11) NOT NULL,
+    `gps_samples_used` int(11) NOT NULL DEFAULT 0,
+    `distance_km` float NOT NULL DEFAULT 0,
+    `duration_minutes` int(11) NOT NULL DEFAULT 0,
+    `avg_speed_kmh` float NOT NULL DEFAULT 0,
+    `max_speed_kmh` float NOT NULL DEFAULT 0,
+    `harsh_accel_events` int(11) NOT NULL DEFAULT 0,
+    `harsh_brake_events` int(11) NOT NULL DEFAULT 0,
+    `overspeed_events` int(11) NOT NULL DEFAULT 0,
+    `speed_series_json` longtext DEFAULT NULL,
+    `insights_json` text DEFAULT NULL,
+    `reliable_data` tinyint(1) NOT NULL DEFAULT 1,
+    `notes` varchar(255) DEFAULT NULL,
+    `computed_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_behaviour_user_date` (`user_id`,`computed_at`),
+    CONSTRAINT `fk_rbs_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `flagged_profiles` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `flag_reason` varchar(255) NOT NULL,
+    `risk_score` int(11) NOT NULL DEFAULT 50,
+    `evidence_json` text DEFAULT NULL,
+    `status` enum('pending','approved','dismissed') NOT NULL DEFAULT 'pending',
+    `reviewed_by` int(11) DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `reviewed_at` datetime DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_flagged_user` (`user_id`),
+    CONSTRAINT `fk_fp_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET FOREIGN_KEY_CHECKS = 1;

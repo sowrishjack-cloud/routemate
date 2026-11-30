@@ -42,7 +42,8 @@ data class UserDto(
     @SerializedName("avatar_url") val avatarUrl: String? = null,
     @SerializedName("theme_preference") val themePreference: String? = "system",
     @SerializedName("is_verified") val isVerified: Boolean = false,
-    @SerializedName("role") val role: String = "user"
+    @SerializedName("role") val role: String = "user",
+    @SerializedName("profile_completed") val profileCompleted: Boolean = false
 )
 
 // Rider DTO
@@ -61,19 +62,22 @@ data class RiderDto(
     @SerializedName("riderCount") val riderCount: String? = "1 rider",
     @SerializedName("avatarUrl") val avatarUrl: String? = null,
     @SerializedName("isVerified") val isVerified: Boolean = false,
-    @SerializedName("status") val status: String? = "open"
+    @SerializedName("trustScore") val trustScore: Int? = null,
+    @SerializedName("trustTags") val trustTags: List<String>? = null,
+    @SerializedName("status") val status: String? = "open",
+    @SerializedName("teamId") val teamId: Int? = null
 ) {
     val safeId: String get() = id ?: "1"
     val safeName: String get() = if (name.isNullOrBlank()) "Rider" else name
-    val safeDestination: String get() = if (destination.isNullOrBlank()) "Scenic Route" else destination
+    val safeDestination: String get() = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(destination, "Scenic Route")
     val safeDates: String get() = if (dates.isNullOrBlank()) "Upcoming" else dates
     val safeLevel: String get() = if (level.isNullOrBlank()) "Moderate" else level
     val safeBudget: Int get() = budget ?: 2000
     val safeDescription: String get() = description ?: ""
-    val safeStartingPoint: String get() = if (startingPoint.isNullOrBlank()) "Chennai" else startingPoint
+    val safeStartingPoint: String get() = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(startingPoint, "Starting location unavailable")
     val safeDistance: String get() = if (distance.isNullOrBlank()) "150 km" else distance
     val safeDuration: String get() = if (duration.isNullOrBlank()) "3 hrs" else duration
-    val safeMeetingPoint: String get() = if (meetingPoint.isNullOrBlank()) "Starting Point" else meetingPoint
+    val safeMeetingPoint: String get() = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(meetingPoint, "Meeting Point To Be Decided")
     val safeRiderCount: String get() = if (riderCount.isNullOrBlank()) "1 rider" else riderCount
 }
 
@@ -96,22 +100,25 @@ data class TeamDto(
     @SerializedName("status") val status: String? = "open",
     @SerializedName("leader_id") val leaderId: Int? = null,
     @SerializedName("leaderName") val leaderName: String? = null,
-    @SerializedName("leaderIsVerified") val leaderIsVerified: Boolean = false
+    @SerializedName("leaderIsVerified") val leaderIsVerified: Boolean = false,
+    @SerializedName("isMember") val isMember: Boolean = false,
+    @SerializedName("isRequested") val isRequested: Boolean = false,
+    @SerializedName("membershipStatus") val membershipStatus: String? = "none"
 ) {
     val safeId: String get() = id ?: "1"
     val safeName: String get() = if (name.isNullOrBlank()) "Riding Crew" else name
-    val safeDestination: String get() = if (destination.isNullOrBlank()) "Scenic Route" else destination
+    val safeDestination: String get() = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(destination, "Scenic Route")
     val safeDates: String get() = if (dates.isNullOrBlank()) "Upcoming" else dates
-    val safeRoute: String get() = if (route.isNullOrBlank()) "Scenic Highway" else route
+    val safeRoute: String get() = com.example.routemate.utils.LocationDisplayFormatter.formatRoute(startingPoint, destination, route)
     val safeBudget: Int get() = budget ?: 2500
     val safeMembers: Int get() = members ?: 1
     val safeTarget: Int get() = target ?: 6
     val safeLevel: String get() = if (level.isNullOrBlank()) "All levels" else level
     val safeDescription: String get() = description ?: ""
-    val safeStartingPoint: String get() = if (startingPoint.isNullOrBlank()) "Location Not Specified" else startingPoint
+    val safeStartingPoint: String get() = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(startingPoint, "Starting location unavailable")
     val safeDistance: String get() = if (distance.isNullOrBlank()) "150 km" else distance
     val safeDuration: String get() = if (duration.isNullOrBlank()) "3 hrs" else duration
-    val safeMeetingPoint: String get() = if (meetingPoint.isNullOrBlank()) "Meeting Point To Be Decided" else meetingPoint
+    val safeMeetingPoint: String get() = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(meetingPoint, "Meeting Point To Be Decided")
 }
 
 // Home Feed DTOs
@@ -275,13 +282,13 @@ data class RecommendedRideDto(
     @SerializedName("meetingPoint") val meetingPoint: String? = "Meeting Point",
     @SerializedName("title") val title: String? = "Ride"
 ) {
-    val safeRoute: String get() = if (route.isNullOrBlank()) "Scenic Route" else route
+    val safeRoute: String get() = com.example.routemate.utils.LocationDisplayFormatter.formatRoute(startingPoint, destination, route)
     val safeDate: String get() = if (date.isNullOrBlank()) "Upcoming" else date
     val safeDistance: String get() = if (distance.isNullOrBlank()) "100 km" else distance
     val safeBudget: Int get() = budget ?: 1500
     val safeRiders: String get() = if (riders.isNullOrBlank()) "1 rider" else riders
-    val safeDestination: String get() = if (destination.isNullOrBlank()) "Destination" else destination
-    val safeTitle: String get() = if (title.isNullOrBlank()) "Ride" else title
+    val safeDestination: String get() = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(destination, "Scenic Ride")
+    val safeTitle: String get() = if (title.isNullOrBlank() || com.example.routemate.utils.LocationDisplayFormatter.isCoordinateOrIdString(title)) safeRoute else title
 }
 
 data class NearbyRiderDto(
@@ -301,13 +308,13 @@ data class NearbyRiderDto(
     @SerializedName("distance") val distance: String? = "100 km",
     @SerializedName("duration") val duration: String? = "2 hrs",
     @SerializedName("budget") val budget: Int? = 1500,
-    @SerializedName("startingPoint") val startingPoint: String? = "Start",
+    @SerializedName("startingPoint") val startingPoint: String? = "Starting location unavailable",
     @SerializedName("meetingPoint") val meetingPoint: String? = "Meeting Point",
     @SerializedName("riderCount") val riderCount: String? = "1 rider"
 ) {
     val safeName: String get() = if (name.isNullOrBlank()) "Rider" else name
     val safeExperience: String get() = if (experience.isNullOrBlank()) "Experienced" else experience
-    val safeDestination: String get() = if (destination.isNullOrBlank()) "Destination" else destination
+    val safeDestination: String get() = com.example.routemate.utils.LocationDisplayFormatter.sanitizePlace(destination, "Scenic Route")
     val safeDates: String get() = if (dates.isNullOrBlank()) "Upcoming" else dates
     val safeDistance: String get() = if (distance.isNullOrBlank()) "100 km" else distance
     val safeBudget: Int get() = budget ?: 1500
@@ -356,32 +363,38 @@ data class ProfileDto(
 
     @SerializedName("riding_experience") val ridingExperience: String? = null,
     @SerializedName("years_experience") val yearsExperience: Int? = null,
+    @SerializedName("motorcycle_brand") val motorcycleBrand: String? = null,
+    @SerializedName("motorcycle_model") val motorcycleModel: String? = null,
     @SerializedName("motorcycle_brand_model") val motorcycleBrandModel: String? = null,
     @SerializedName("motorcycle_cc") val motorcycleCc: Int? = null,
+    @SerializedName("motorcycle_registration_number") val motorcycleRegistrationNumber: String? = null,
     @SerializedName("riding_styles") val ridingStyles: String? = null,
-    @SerializedName("typical_distance") val typicalDistance: String? = "Medium (100-300 km)",
+    @SerializedName("typical_distance") val typicalDistance: String? = null,
     @SerializedName("preferred_destinations") val preferredDestinations: String? = null,
-    @SerializedName("preferred_group_size") val preferredGroupSize: String? = "Small (2-5 riders)",
+    @SerializedName("preferred_group_size") val preferredGroupSize: String? = null,
     @SerializedName("is_open_to_teams") val isOpenToTeams: Int? = 1,
-    @SerializedName("is_willing_to_mentor") val isWillingToMentor: Int? = 1,
+    @SerializedName("is_willing_to_mentor") val isWillingToMentor: Int? = 0,
 
-    @SerializedName("min_budget") val minBudget: Int? = 1500,
-    @SerializedName("max_budget") val maxBudget: Int? = 5000,
-    @SerializedName("preferred_duration") val preferredDuration: String? = "Weekend (2-3 days)",
-    @SerializedName("preferred_departure_time") val preferredDepartureTime: String? = "Early Morning (5:00 AM)",
-    @SerializedName("travel_pace") val travelPace: String? = "Moderate",
-    @SerializedName("accommodation_preference") val accommodationPreference: String? = "Standard",
-    @SerializedName("starting_city") val startingCity: String? = "Chennai",
+    @SerializedName("min_budget") val minBudget: Int? = null,
+    @SerializedName("max_budget") val maxBudget: Int? = null,
+    @SerializedName("preferred_duration") val preferredDuration: String? = null,
+    @SerializedName("preferred_departure_time") val preferredDepartureTime: String? = null,
+    @SerializedName("travel_pace") val travelPace: String? = null,
+    @SerializedName("accommodation_preference") val accommodationPreference: String? = null,
+    @SerializedName("starting_city") val startingCity: String? = null,
 
     @SerializedName("helmet_gear_confirmed") val helmetGearConfirmed: Int? = 1,
-    @SerializedName("emergency_contact_name") val emergencyContactName: String? = "Ramesh Kumar",
-    @SerializedName("emergency_contact_phone") val emergencyContactPhone: String? = "+91 98765 00001",
-    @SerializedName("preferred_language") val preferredLanguage: String? = "English / Tamil",
+    @SerializedName("emergency_contact_name") val emergencyContactName: String? = null,
+    @SerializedName("emergency_contact_phone") val emergencyContactPhone: String? = null,
+    @SerializedName("preferred_language") val preferredLanguage: String? = null,
     @SerializedName("share_live_location") val shareLiveLocation: Int? = 1,
     @SerializedName("agree_safety_guidelines") val agreeSafetyGuidelines: Int? = 1,
 
     @SerializedName("riding_styles_list") val ridingStylesList: List<String>? = emptyList(),
-    @SerializedName("preferred_destinations_list") val preferredDestinationsList: List<String>? = emptyList()
+    @SerializedName("preferred_destinations_list") val preferredDestinationsList: List<String>? = emptyList(),
+    @SerializedName("profile_completed") val profileCompleted: Boolean = false,
+    @SerializedName("completion_percentage") val completionPercentage: Int = 0,
+    @SerializedName("missing_fields") val missingFields: List<String>? = emptyList()
 )
 
 // Join Response DTO
@@ -392,6 +405,35 @@ data class JoinResponseDto(
     @SerializedName("team_id") val teamId: Int? = null,
     @SerializedName("current_members") val currentMembers: Int? = null,
     @SerializedName("target_members") val targetMembers: Int? = null
+)
+
+data class TeamMemberDto(
+    @SerializedName("member_id") val memberId: Int = 0,
+    @SerializedName("team_id") val teamId: Int = 0,
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("role") val role: String? = "member",
+    @SerializedName("status") val status: String? = "approved",
+    @SerializedName("name") val name: String? = "Rider",
+    @SerializedName("city_state") val cityState: String? = null,
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("is_verified") val isVerified: Any? = null,
+    @SerializedName("riding_experience") val ridingExperience: String? = null,
+    @SerializedName("motorcycle_brand_model") val motorcycleBrandModel: String? = null
+) {
+    val verifiedFlag: Boolean
+        get() = when (isVerified) {
+            is Boolean -> isVerified
+            is Number -> isVerified.toInt() == 1
+            is String -> isVerified == "1" || isVerified.equals("true", ignoreCase = true)
+            else -> false
+        }
+}
+
+data class TeamMembersResponseDto(
+    @SerializedName("team_id") val teamId: Int = 0,
+    @SerializedName("team_name") val teamName: String? = null,
+    @SerializedName("total_members") val totalMembers: Int = 0,
+    @SerializedName("members") val members: List<TeamMemberDto> = emptyList()
 )
 
 data class TripStatusDto(

@@ -1,5 +1,4 @@
 -- Migration 009: Add context_json column to ai_conversations if it does not already exist
-USE routemate_db;
 
 SET @dbname = DATABASE();
 SET @tablename = "ai_conversations";

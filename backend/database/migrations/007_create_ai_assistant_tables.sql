@@ -1,7 +1,6 @@
 -- 007_create_ai_assistant_tables.sql
 -- RouteMate Custom AI Travel Assistant & Recommendation Engine Schema
-
-USE routemate_db;
+-- Uses active connection database.
 
 -- 1. AI Conversations Table
 CREATE TABLE IF NOT EXISTS ai_conversations (

@@ -1,12 +1,9 @@
 -- RouteMate Migration 003: Rider Verification, Ratings & Reviews, and Emergency SOS
-USE `routemate_db`;
+-- Uses active connection database.
 
 -- 1. Extend users table for verification flag and administrative roles
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `is_verified` tinyint(1) NOT NULL DEFAULT 0;
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `role` varchar(20) NOT NULL DEFAULT 'user';
-
--- Set Arjun (User 1) as an administrator for testing admin reviews
-UPDATE `users` SET `role` = 'admin' WHERE `id` = 1;
 
 -- 2. Rider Verifications Table
 CREATE TABLE IF NOT EXISTS `rider_verifications` (

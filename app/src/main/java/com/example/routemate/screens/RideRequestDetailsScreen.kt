@@ -292,10 +292,13 @@ fun RideRequestDetailsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        "${details.start_location} → ${details.destination}",
+                                        com.example.routemate.utils.LocationDisplayFormatter.formatRoute(details.start_location, details.destination),
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 16.sp,
-                                        color = if (isDark) DarkTextPrimary else DeepNavy
+                                        color = if (isDark) DarkTextPrimary else DeepNavy,
+                                        maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
                                     if (details.proposed_budget > 0) {
                                         Text(

@@ -748,10 +748,12 @@ private fun DetailedIncomingRequestCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "${request.start_location} → ${request.destination}",
+                            text = com.example.routemate.utils.LocationDisplayFormatter.formatRoute(request.start_location, request.destination),
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
                             color = if (isDark) DarkTextPrimary else DeepNavy,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                     }
