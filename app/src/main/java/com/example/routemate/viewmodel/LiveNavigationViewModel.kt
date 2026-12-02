@@ -208,10 +208,20 @@ class LiveNavigationViewModel(
                         prevMp?.acceptedBy != remoteMp?.acceptedBy)
                     val phaseChangedToDest = (prevPhase != TripPhase.TO_DESTINATION && effectivePhase == TripPhase.TO_DESTINATION)
 
+                    val remoteStartCoords = if (data.startLat != null && data.startLng != null && data.startLat != 0.0) {
+                        CoordinatesDto(data.startLat, data.startLng)
+                    } else null
+
+                    val remoteDestCoords = if (data.destLat != null && data.destLng != null && data.destLat != 0.0) {
+                        CoordinatesDto(data.destLat, data.destLng)
+                    } else null
+
                     _uiState.update { state ->
                         state.copy(
                             creatorId = if (data.creatorId > 0) data.creatorId else state.creatorId,
                             connectedRiderCount = maxOf(data.connectedRiderCount, latestRemoteRiders.size),
+                            startCoords = remoteStartCoords ?: state.startCoords,
+                            destCoords = remoteDestCoords ?: state.destCoords,
                             tripPhase = effectivePhase,
                             isSyncOffline = false,
                             isAuthError = false,

@@ -286,6 +286,7 @@ fun TeamsScreen(
                     )
                     TextButton(
                         onClick = { viewModel.loadTeams() },
+                        enabled = !uiState.isLoading,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text("Retry", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
@@ -294,7 +295,7 @@ fun TeamsScreen(
             }
         }
 
-        // Teams List / Empty State
+        // Teams List / Loading / Error / Empty State
         if (uiState.isLoading && uiState.teams.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -303,6 +304,51 @@ fun TeamsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(color = Cyan)
+            }
+        } else if (uiState.errorMessage != null && uiState.teams.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isDark) DarkSurface else Color.White
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Default.CloudOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Text(
+                        "Unable to load teams",
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDark) DarkTextPrimary else DeepNavy
+                    )
+                    Text(
+                        uiState.errorMessage ?: "Server error occurred. Please try again.",
+                        fontSize = 12.sp,
+                        color = if (isDark) DarkTextSecondary else Color.Gray,
+                        textAlign = TextAlign.Center
+                    )
+                    Button(
+                        onClick = { viewModel.loadTeams() },
+                        enabled = !uiState.isLoading,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isDark) Cyan else OceanBlue,
+                            contentColor = if (isDark) DeepNavy else Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(if (uiState.isLoading) "Retrying..." else "Retry", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         } else if (uiState.teams.isEmpty()) {
             Card(
@@ -320,7 +366,7 @@ fun TeamsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "No teams found",
+                        "No teams available",
                         fontWeight = FontWeight.Bold,
                         color = if (isDark) DarkTextPrimary else DeepNavy
                     )

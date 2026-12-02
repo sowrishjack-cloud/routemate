@@ -19,5 +19,6 @@ data class Team(
     val leaderId: Int = 0,
     val isMember: Boolean = false,
     val isRequested: Boolean = false,
-    val membershipStatus: String = "none"
+    val membershipStatus: String = "none",
+    val imageUrl: String? = null
 )

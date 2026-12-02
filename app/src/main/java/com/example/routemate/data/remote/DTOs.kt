@@ -103,7 +103,8 @@ data class TeamDto(
     @SerializedName("leaderIsVerified") val leaderIsVerified: Boolean = false,
     @SerializedName("isMember") val isMember: Boolean = false,
     @SerializedName("isRequested") val isRequested: Boolean = false,
-    @SerializedName("membershipStatus") val membershipStatus: String? = "none"
+    @SerializedName("membershipStatus") val membershipStatus: String? = "none",
+    @SerializedName("imageUrl") val imageUrl: String? = null
 ) {
     val safeId: String get() = id ?: "1"
     val safeName: String get() = if (name.isNullOrBlank()) "Riding Crew" else name

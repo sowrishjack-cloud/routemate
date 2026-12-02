@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -108,6 +109,7 @@ fun GroupChatScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
         ) {
             // Error banner if any
             if (uiState.errorMessage != null) {
@@ -174,15 +176,16 @@ fun GroupChatScreen(
                         Spacer(Modifier.height(16.dp))
                         Text(
                             "No messages yet",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
                             color = if (isDark) DarkTextPrimary else DeepNavy
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Coordinate routes, stops, and gear with your crew in this group chat.",
-                            fontSize = 12.sp,
+                            "Coordinate routes, stops, and gear with your crew.",
+                            fontSize = 13.sp,
                             color = if (isDark) DarkTextSecondary else Color.Gray,
+                            textAlign = TextAlign.Center,
                             lineHeight = 18.sp
                         )
                     }
@@ -205,7 +208,9 @@ fun GroupChatScreen(
             Surface(
                 color = if (isDark) DarkSurface else Color.White,
                 shadowElevation = 8.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
             ) {
                 Row(
                     modifier = Modifier

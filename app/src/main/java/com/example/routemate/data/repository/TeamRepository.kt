@@ -57,7 +57,8 @@ class TeamRepository {
                         leaderId = dto.leaderId ?: 0,
                         isMember = dto.isMember,
                         isRequested = dto.isRequested,
-                        membershipStatus = dto.membershipStatus ?: "none"
+                        membershipStatus = dto.membershipStatus ?: "none",
+                        imageUrl = dto.imageUrl
                     )
                 }
                 NetworkStateHolder.markOnline()
@@ -68,7 +69,25 @@ class TeamRepository {
                 Result.failure(Exception(errorMsg))
             }
         } catch (e: Exception) {
-            val errorMsg = e.localizedMessage ?: "Failed to connect to backend server"
+            val errorMsg = when (e) {
+                is retrofit2.HttpException -> {
+                    val code = e.code()
+                    val serverMsg = try {
+                        val errJson = e.response()?.errorBody()?.string()
+                        if (!errJson.isNullOrBlank()) {
+                            org.json.JSONObject(errJson).optString("message", "").takeIf { it.isNotBlank() }
+                        } else null
+                    } catch (_: Throwable) { null }
+                    when {
+                        code == 401 || code == 403 ->
+                            "Authentication error (HTTP $code). Please log in again."
+                        code >= 500 ->
+                            "Server error (HTTP $code). Unable to load teams right now. Please try again."
+                        else -> serverMsg ?: "Failed to load teams (HTTP $code)."
+                    }
+                }
+                else -> "Unable to reach server. Please check your connection and try again."
+            }
             NetworkStateHolder.markOffline(errorMsg)
             Result.failure(Exception(errorMsg, e))
         }

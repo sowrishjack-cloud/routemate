@@ -28,14 +28,20 @@ class TeamsViewModel(
     private val _uiState = MutableStateFlow(TeamsUiState(isLoading = true))
     val uiState: StateFlow<TeamsUiState> = _uiState.asStateFlow()
 
+    private var loadTeamsJob: kotlinx.coroutines.Job? = null
+
     init {
         loadTeams()
     }
 
-    fun loadTeams() {
+    fun loadTeams(force: Boolean = false) {
+        if (!force && loadTeamsJob?.isActive == true) {
+            return
+        }
+        loadTeamsJob?.cancel()
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
-        viewModelScope.launch {
+        loadTeamsJob = viewModelScope.launch {
             val result = repository.getTeams()
             result.fold(
                 onSuccess = { teamList ->
@@ -85,7 +91,7 @@ class TeamsViewModel(
                             actionMessage = if (res.alreadyMember == true) "You are already a member of this team!" else "Join request sent!"
                         )
                     }
-                    loadTeams() // Refresh updated member count from server
+                    loadTeams(force = true) // Refresh updated member count from server
                 },
                 onFailure = { error ->
                     _uiState.update {
@@ -143,7 +149,7 @@ class TeamsViewModel(
                             actionMessage = "Team '${createdTeam.name}' published successfully!"
                         )
                     }
-                    loadTeams()
+                    loadTeams(force = true)
                     onSuccess()
                 },
                 onFailure = { error ->

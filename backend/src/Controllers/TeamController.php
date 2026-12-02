@@ -12,66 +12,78 @@ class TeamController {
     public function index(): void {
         $authUser = AuthMiddleware::authenticate(true);
         $currentUserId = $authUser ? (int)($authUser['id'] ?? 0) : 0;
+        error_log("TeamController::index called by user_id={$currentUserId}");
 
-        $db = Database::getConnection();
+        try {
+            $db = Database::getConnection();
 
-        $stmt = $db->prepare('
-            SELECT t.id, 
-                   t.name, 
-                   t.destination, 
-                   t.dates, 
-                   t.route_itinerary AS route, 
-                   t.budget, 
-                   GREATEST(
-                       1,
+            $stmt = $db->prepare('
+                SELECT t.id, 
+                       t.name, 
+                       t.destination, 
+                       t.dates, 
+                       t.route_itinerary AS route, 
+                       t.budget, 
+                       GREATEST(
+                           1,
+                           CASE
+                               WHEN (SELECT COUNT(DISTINCT tm.user_id) FROM team_members tm WHERE tm.team_id = t.id AND tm.status = "approved") > 0
+                                   THEN (SELECT COUNT(DISTINCT tm.user_id) FROM team_members tm WHERE tm.team_id = t.id AND tm.status = "approved")
+                               ELSE COALESCE(t.members, 1)
+                           END
+                       ) AS members,
+                       t.target, 
+                       t.level_required AS level, 
+                       t.description,
+                       t.starting_point AS startingPoint,
+                       t.distance, 
+                       t.duration, 
+                       t.meeting_point AS meetingPoint,
+                       t.status,
+                       t.leader_id,
+                       (SELECT pd.image_url FROM popular_destinations pd WHERE LOWER(pd.name) = LOWER(TRIM(t.destination)) LIMIT 1) AS destination_image_url,
+                       COALESCE(u.full_name, "Rider Leader") AS leader_name,
+                       u.avatar_url AS leader_avatar,
+                       COALESCE(u.is_verified, 0) AS leader_is_verified,
                        CASE
-                           WHEN (SELECT COUNT(DISTINCT tm.user_id) FROM team_members tm WHERE tm.team_id = t.id AND tm.status = "approved") > 0
-                               THEN (SELECT COUNT(DISTINCT tm.user_id) FROM team_members tm WHERE tm.team_id = t.id AND tm.status = "approved")
-                           ELSE COALESCE(t.members, 1)
-                       END
-                   ) AS members,
-                   t.target, 
-                   t.level_required AS level, 
-                   t.description,
-                   t.starting_point AS startingPoint,
-                   t.distance, 
-                   t.duration, 
-                   t.meeting_point AS meetingPoint,
-                   t.status,
-                   t.leader_id,
-                   COALESCE(u.full_name, "Rider Leader") AS leader_name,
-                   u.avatar_url AS leader_avatar,
-                   COALESCE(u.is_verified, 0) AS leader_is_verified,
-                   CASE
-                       WHEN :uid1 > 0 AND (
-                           t.leader_id = :uid2
-                           OR EXISTS (SELECT 1 FROM team_members tm2 WHERE tm2.team_id = t.id AND tm2.user_id = :uid3 AND tm2.status = "approved")
-                       ) THEN 1
-                       ELSE 0
-                   END AS is_member,
-                   CASE
-                       WHEN :uid4 > 0 AND (
-                           EXISTS (SELECT 1 FROM team_join_requests tjr WHERE tjr.team_id = t.id AND tjr.user_id = :uid5 AND tjr.status = "pending")
-                           OR EXISTS (SELECT 1 FROM rider_connection_requests rcr WHERE rcr.team_id = t.id AND rcr.sender_id = :uid6 AND rcr.status = "pending")
-                       ) THEN 1
-                       ELSE 0
-                   END AS is_requested
-            FROM teams t
-            LEFT JOIN users u ON t.leader_id = u.id
-            ORDER BY t.id DESC
-        ');
-        $stmt->execute([
-            'uid1' => $currentUserId,
-            'uid2' => $currentUserId,
-            'uid3' => $currentUserId,
-            'uid4' => $currentUserId,
-            'uid5' => $currentUserId,
-            'uid6' => $currentUserId,
-        ]);
-        $teams = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                           WHEN :uid1 > 0 AND (
+                               t.leader_id = :uid2
+                               OR EXISTS (SELECT 1 FROM team_members tm2 WHERE tm2.team_id = t.id AND tm2.user_id = :uid3 AND tm2.status = "approved")
+                           ) THEN 1
+                           ELSE 0
+                       END AS is_member,
+                       CASE
+                           WHEN :uid4 > 0 AND (
+                               EXISTS (SELECT 1 FROM team_join_requests tjr WHERE tjr.team_id = t.id AND tjr.user_id = :uid5 AND tjr.status = "pending")
+                               OR EXISTS (SELECT 1 FROM rider_connection_requests rcr WHERE rcr.team_id = t.id AND rcr.sender_id = :uid6 AND rcr.status = "pending")
+                           ) THEN 1
+                           ELSE 0
+                       END AS is_requested
+                FROM teams t
+                LEFT JOIN users u ON t.leader_id = u.id
+                WHERE LOWER(COALESCE(t.status, "open")) NOT IN ("full", "deleted", "cancelled", "completed")
+                HAVING members < t.target
+                ORDER BY t.id DESC
+            ');
+            $stmt->execute([
+                'uid1' => $currentUserId,
+                'uid2' => $currentUserId,
+                'uid3' => $currentUserId,
+                'uid4' => $currentUserId,
+                'uid5' => $currentUserId,
+                'uid6' => $currentUserId,
+            ]);
+            $teams = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            Response::serverError('Failed to load teams from database', $e, 'TeamController::index');
+        }
 
         $geocoding = new \RouteMate\Services\GeocodingService();
-        $geocoding->repairStoredCoordinatePlaces($db);
+        try {
+            $geocoding->repairStoredCoordinatePlaces($db);
+        } catch (\Throwable $geoErr) {
+            error_log('TeamController::index repairStoredCoordinatePlaces warning: ' . $geoErr->getMessage());
+        }
 
         $formatted = array_map(function($team) use ($currentUserId, $geocoding) {
             $isMember = ((int)($team['is_member'] ?? 0)) === 1;
@@ -110,10 +122,12 @@ class TeamController {
                 'leaderIsVerified' => (bool)($team['leader_is_verified'] ?? false),
                 'isMember' => $isMember,
                 'isRequested' => $isRequested,
-                'membershipStatus' => $membershipStatus
+                'membershipStatus' => $membershipStatus,
+                'imageUrl' => !empty($team['destination_image_url']) ? (string)$team['destination_image_url'] : null
             ];
         }, $teams);
 
+        error_log("TeamController::index returning " . count($formatted) . " open teams");
         Response::success($formatted, 'Teams retrieved successfully');
     }
 

@@ -630,6 +630,9 @@ fun MatchScreen(
             ) {
                 CircularProgressIndicator(color = Cyan)
             }
+        } else if (uiState.errorMessage != null && uiState.riders.isEmpty()) {
+            // Error banner with Retry button is already displayed above; do not show misleading "No riders match your filters"
+            Spacer(Modifier.height(8.dp))
         } else if (uiState.riders.isEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
