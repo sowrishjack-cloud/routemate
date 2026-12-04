@@ -38,3 +38,7 @@ backend/storage/verifications/*
 .DS_Store
 Thumbs.db
 .kotlin/
+
+# Separate Website repository & local Firebase config
+Website/
+app/google-services.json

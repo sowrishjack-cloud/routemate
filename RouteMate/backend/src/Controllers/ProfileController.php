@@ -4,259 +4,346 @@ declare(strict_types=1);
 namespace RouteMate\Controllers;
 
 use RouteMate\Config\Database;
+use RouteMate\Helpers\ProfileValidator;
 use RouteMate\Helpers\Response;
 use RouteMate\Middleware\AuthMiddleware;
 use PDO;
 
 class ProfileController {
     public function getProfile(): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id, email, full_name, avatar_url FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $db = Database::getConnection();
-
-        $stmt = $db->prepare('
-            SELECT u.id, u.email, u.full_name, u.full_name AS name, u.phone_number, u.phone_number AS phone,
-                   u.age, u.city_state, u.bio, u.avatar_url, u.theme_preference,
-                   p.riding_experience, p.riding_experience AS experience_level,
-                   p.years_experience, p.motorcycle_brand_model, p.motorcycle_cc, p.motorcycle_cc AS engine_capacity,
-                   p.riding_styles, p.typical_distance, p.preferred_destinations, p.preferred_group_size,
-                   p.is_open_to_teams, p.is_willing_to_mentor, p.min_budget, p.max_budget,
-                   p.preferred_duration, p.preferred_departure_time, p.travel_pace,
-                   p.accommodation_preference, p.starting_city, p.starting_city AS city,
-                   p.helmet_gear_confirmed, p.emergency_contact_name, p.emergency_contact_phone,
-                   p.preferred_language, p.share_live_location, p.agree_safety_guidelines
-            FROM users u
-            LEFT JOIN rider_profiles p ON u.id = p.user_id
-            WHERE u.id = :id
-            LIMIT 1
-        ');
-        $stmt->execute(['id' => $userId]);
-        $profile = $stmt->fetch(PDO::FETCH_ASSOC);
+        $profile = ProfileValidator::fetchUserProfileRow($db, $userId);
 
         if (!$profile) {
             Response::error('Profile not found', 404);
         }
 
-        // Ensure non-null safe values for all profile attributes
-        $profile['full_name'] = !empty($profile['full_name']) ? (string)$profile['full_name'] : 'Arjun Kumar';
-        $profile['email'] = !empty($profile['email']) ? (string)$profile['email'] : 'arjun@routemate.dev';
-        $profile['phone_number'] = !empty($profile['phone_number']) ? (string)$profile['phone_number'] : '+91 98765 43210';
-        $profile['age'] = isset($profile['age']) ? (int)$profile['age'] : 28;
-        $profile['city_state'] = !empty($profile['city_state']) ? (string)$profile['city_state'] : 'Chennai, Tamil Nadu';
-        $profile['bio'] = !empty($profile['bio']) ? (string)$profile['bio'] : 'Passionate motorcycle tourer who loves coastal routes, hill climb bends, and weekend group rides.';
+        [$brand, $model, $combinedBrandModel] = ProfileValidator::splitBrandAndModel(
+            $profile['motorcycle_brand'] ?? null,
+            $profile['motorcycle_model'] ?? null,
+            $profile['motorcycle_brand_model'] ?? null
+        );
+
+        $stylesList = ProfileValidator::parseListField($profile['riding_styles'] ?? null, true);
+        $destinationsList = ProfileValidator::parseListField($profile['preferred_destinations'] ?? null, false);
+        $publicAvatar = ProfileValidator::resolvePublicAvatarUrl($profile['avatar_url'] ?? null);
+
+        $evalRow = $profile;
+        $evalRow['motorcycle_brand'] = $brand;
+        $evalRow['motorcycle_model'] = $model;
+        $evalRow['motorcycle_brand_model'] = $combinedBrandModel;
+        $eval = ProfileValidator::evaluateCompleteness($evalRow);
+
+        $profile['id'] = (int)$profile['id'];
+        $profile['name'] = !empty($profile['full_name']) ? (string)$profile['full_name'] : '';
+        $profile['full_name'] = $profile['name'];
+        $profile['email'] = !empty($profile['email']) ? (string)$profile['email'] : '';
+        $profile['phone_number'] = !empty($profile['phone_number']) ? (string)$profile['phone_number'] : '';
+        $profile['phone'] = $profile['phone_number'];
+        $profile['avatar_url'] = $publicAvatar;
+        $profile['age'] = isset($profile['age']) && is_numeric($profile['age']) ? (int)$profile['age'] : null;
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $profile['city_state'] = !empty($profile['city_state'])
+            ? $geocoding->sanitizePlaceLabel((string)$profile['city_state'], '')
+            : '';
+        $profile['bio'] = !empty($profile['bio']) ? (string)$profile['bio'] : '';
         $profile['theme_preference'] = !empty($profile['theme_preference']) ? (string)$profile['theme_preference'] : 'system';
-        $profile['riding_experience'] = !empty($profile['riding_experience']) ? (string)$profile['riding_experience'] : 'Experienced';
-        $profile['years_experience'] = isset($profile['years_experience']) ? (int)$profile['years_experience'] : 5;
-        $profile['motorcycle_brand_model'] = !empty($profile['motorcycle_brand_model']) ? (string)$profile['motorcycle_brand_model'] : 'Royal Enfield Himalayan 450';
-        $profile['motorcycle_cc'] = isset($profile['motorcycle_cc']) ? (int)$profile['motorcycle_cc'] : 452;
-        $profile['typical_distance'] = !empty($profile['typical_distance']) ? (string)$profile['typical_distance'] : 'Medium (100-300 km)';
-        $profile['preferred_group_size'] = !empty($profile['preferred_group_size']) ? (string)$profile['preferred_group_size'] : 'Small (2-5 riders)';
+
+        $profile['riding_experience'] = !empty($profile['riding_experience']) ? (string)$profile['riding_experience'] : null;
+        $profile['experience_level'] = $profile['riding_experience'];
+        $profile['years_experience'] = isset($profile['years_experience']) && is_numeric($profile['years_experience']) ? (int)$profile['years_experience'] : null;
+        $profile['motorcycle_brand'] = $brand !== '' ? $brand : null;
+        $profile['motorcycle_model'] = $model !== '' ? $model : null;
+        $profile['motorcycle_brand_model'] = $combinedBrandModel !== '' ? $combinedBrandModel : null;
+        $profile['motorcycle_cc'] = isset($profile['motorcycle_cc']) && is_numeric($profile['motorcycle_cc']) ? (int)$profile['motorcycle_cc'] : null;
+        $profile['engine_capacity'] = $profile['motorcycle_cc'];
+        $profile['motorcycle_registration_number'] = !empty($profile['motorcycle_registration_number']) ? (string)$profile['motorcycle_registration_number'] : null;
+
+        $profile['riding_styles'] = implode(', ', $stylesList);
+        $profile['riding_styles_list'] = $stylesList;
+        $profile['preferred_destinations'] = implode(', ', $destinationsList);
+        $profile['preferred_destinations_list'] = $destinationsList;
+
+        $profile['typical_distance'] = !empty($profile['typical_distance']) ? (string)$profile['typical_distance'] : null;
+        $profile['preferred_group_size'] = !empty($profile['preferred_group_size']) ? (string)$profile['preferred_group_size'] : null;
         $profile['is_open_to_teams'] = isset($profile['is_open_to_teams']) ? (int)$profile['is_open_to_teams'] : 1;
-        $profile['is_willing_to_mentor'] = isset($profile['is_willing_to_mentor']) ? (int)$profile['is_willing_to_mentor'] : 1;
-        $profile['min_budget'] = isset($profile['min_budget']) ? (int)$profile['min_budget'] : 1500;
-        $profile['max_budget'] = isset($profile['max_budget']) ? (int)$profile['max_budget'] : 5000;
-        $profile['preferred_duration'] = !empty($profile['preferred_duration']) ? (string)$profile['preferred_duration'] : 'Weekend (2-3 days)';
-        $profile['preferred_departure_time'] = !empty($profile['preferred_departure_time']) ? (string)$profile['preferred_departure_time'] : 'Early Morning (5:00 AM)';
-        $profile['travel_pace'] = !empty($profile['travel_pace']) ? (string)$profile['travel_pace'] : 'Moderate';
-        $profile['accommodation_preference'] = !empty($profile['accommodation_preference']) ? (string)$profile['accommodation_preference'] : 'Standard';
-        $profile['starting_city'] = !empty($profile['starting_city']) ? (string)$profile['starting_city'] : 'Chennai';
+        $profile['is_willing_to_mentor'] = isset($profile['is_willing_to_mentor']) ? (int)$profile['is_willing_to_mentor'] : 0;
+
+        $profile['min_budget'] = isset($profile['min_budget']) && is_numeric($profile['min_budget']) ? (int)$profile['min_budget'] : null;
+        $profile['max_budget'] = isset($profile['max_budget']) && is_numeric($profile['max_budget']) ? (int)$profile['max_budget'] : null;
+        $profile['preferred_duration'] = !empty($profile['preferred_duration']) ? (string)$profile['preferred_duration'] : null;
+        $profile['preferred_departure_time'] = !empty($profile['preferred_departure_time']) ? (string)$profile['preferred_departure_time'] : null;
+        $profile['travel_pace'] = !empty($profile['travel_pace']) ? (string)$profile['travel_pace'] : null;
+        $profile['accommodation_preference'] = !empty($profile['accommodation_preference']) ? (string)$profile['accommodation_preference'] : null;
+        $profile['starting_city'] = !empty($profile['starting_city'])
+            ? $geocoding->sanitizePlaceLabel((string)$profile['starting_city'], '')
+            : null;
+        $profile['city'] = $profile['starting_city'];
+
         $profile['helmet_gear_confirmed'] = isset($profile['helmet_gear_confirmed']) ? (int)$profile['helmet_gear_confirmed'] : 1;
-        $profile['emergency_contact_name'] = !empty($profile['emergency_contact_name']) ? (string)$profile['emergency_contact_name'] : 'Ramesh Kumar';
-        $profile['emergency_contact_phone'] = !empty($profile['emergency_contact_phone']) ? (string)$profile['emergency_contact_phone'] : '+91 98765 00001';
-        $profile['preferred_language'] = !empty($profile['preferred_language']) ? (string)$profile['preferred_language'] : 'English / Tamil';
+        $profile['emergency_contact_name'] = !empty($profile['emergency_contact_name']) ? (string)$profile['emergency_contact_name'] : null;
+        $profile['emergency_contact_phone'] = !empty($profile['emergency_contact_phone']) ? (string)$profile['emergency_contact_phone'] : null;
+        $profile['preferred_language'] = !empty($profile['preferred_language']) ? (string)$profile['preferred_language'] : null;
         $profile['share_live_location'] = isset($profile['share_live_location']) ? (int)$profile['share_live_location'] : 1;
         $profile['agree_safety_guidelines'] = isset($profile['agree_safety_guidelines']) ? (int)$profile['agree_safety_guidelines'] : 1;
 
-        // Format riding styles and preferred destinations as list arrays
-        $profile['riding_styles_list'] = array_values(array_filter(array_map('trim', explode(',', (string)($profile['riding_styles'] ?? '')))));
-        if (empty($profile['riding_styles_list'])) {
-            $profile['riding_styles_list'] = ['Adventure', 'Touring', 'Scenic'];
-        }
-        $profile['preferred_destinations_list'] = array_values(array_filter(array_map('trim', explode(',', (string)($profile['preferred_destinations'] ?? '')))));
-        if (empty($profile['preferred_destinations_list'])) {
-            $profile['preferred_destinations_list'] = ['Ooty', 'Pondicherry', 'Yelagiri', 'Goa'];
-        }
+        $profile['profile_completed'] = $eval['completed'];
+        $profile['completion_percentage'] = $eval['percentage'];
+        $profile['missing_fields'] = $eval['missing_fields'];
 
         Response::success($profile, 'Rider profile retrieved');
     }
 
     public function saveProfile(): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id, email, full_name, avatar_url FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-
         $db = Database::getConnection();
+
+        $existingRow = ProfileValidator::fetchUserProfileRow($db, $userId);
+        if (!$existingRow) {
+            Response::error('User not found', 404);
+        }
+
+        $fullName = trim((string)($input['name'] ?? $input['full_name'] ?? ''));
+        $email = strtolower(trim((string)($input['email'] ?? '')));
+        $rawPhone = trim((string)($input['phone'] ?? $input['phone_number'] ?? ''));
+        $normalizedPhone = $rawPhone !== '' ? ProfileValidator::normalizePhone($rawPhone) : '';
+
+        $city = trim((string)($input['city'] ?? ''));
+        $state = trim((string)($input['state'] ?? ''));
+        $cityState = trim((string)($input['city_state'] ?? ''));
+        if ($cityState === '' && ($city !== '' || $state !== '')) {
+            $cityState = ($city !== '' && $state !== '') ? "{$city}, {$state}" : ($city ?: $state);
+        }
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        if ($cityState !== '' && $geocoding->isRawCoordinateOrId($cityState)) {
+            $cityState = $geocoding->sanitizePlaceLabel($cityState, '');
+        }
+
+        $submittedAvatar = trim((string)($input['avatar_url'] ?? ''));
+        $effectiveAvatar = $submittedAvatar !== '' ? $submittedAvatar : (string)($existingRow['avatar_url'] ?? '');
+
+        [$brand, $model, $brandModel] = ProfileValidator::splitBrandAndModel(
+            $input['motorcycle_brand'] ?? null,
+            $input['motorcycle_model'] ?? $input['model'] ?? null,
+            $input['motorcycle_brand_model'] ?? null
+        );
+
+        $ccRaw = $input['engine_capacity'] ?? $input['motorcycle_cc'] ?? null;
+        $engineCc = ($ccRaw !== null && $ccRaw !== '' && is_numeric($ccRaw)) ? (int)$ccRaw : null;
+
+        $regNo = ProfileValidator::normalizeRegistrationNumber(
+            (string)($input['motorcycle_registration_number'] ?? $input['registration_number'] ?? '')
+        );
+
+        $experienceLevel = trim((string)($input['experience_level'] ?? $input['riding_experience'] ?? ''));
+        $yearsRaw = $input['years_experience'] ?? null;
+        $yearsExp = ($yearsRaw !== null && $yearsRaw !== '' && is_numeric($yearsRaw)) ? (int)$yearsRaw : null;
+
+        $stylesList = ProfileValidator::parseListField(
+            $input['riding_styles_list'] ?? $input['riding_styles'] ?? [],
+            true
+        );
+        $ridingStylesStr = !empty($stylesList) ? implode(', ', $stylesList) : null;
+
+        $destList = ProfileValidator::parseListField(
+            $input['preferred_destinations_list'] ?? $input['preferred_destinations'] ?? [],
+            false
+        );
+        $destinationsStr = !empty($destList) ? implode(', ', $destList) : null;
+
+        $minBudget = isset($input['min_budget']) && $input['min_budget'] !== '' && is_numeric($input['min_budget'])
+            ? (int)$input['min_budget'] : null;
+        $maxBudget = isset($input['max_budget']) && $input['max_budget'] !== '' && is_numeric($input['max_budget'])
+            ? (int)$input['max_budget'] : null;
+
+        $validationCandidate = [
+            'full_name' => $fullName,
+            'email' => $email,
+            'phone_number' => $normalizedPhone,
+            'avatar_url' => $effectiveAvatar,
+            'city_state' => $cityState,
+            'motorcycle_brand' => $brand,
+            'motorcycle_model' => $model,
+            'motorcycle_brand_model' => $brandModel,
+            'motorcycle_cc' => $engineCc,
+            'motorcycle_registration_number' => $regNo,
+            'riding_experience' => $experienceLevel,
+            'years_experience' => $yearsExp,
+            'riding_styles' => $stylesList
+        ];
+
+        $eval = ProfileValidator::evaluateCompleteness($validationCandidate);
+        $errors = $eval['errors'];
+
+        if ($minBudget !== null && $minBudget < 0) {
+            $errors['min_budget'] = 'Minimum budget cannot be negative.';
+        }
+        if ($maxBudget !== null && $maxBudget < 0) {
+            $errors['max_budget'] = 'Maximum budget cannot be negative.';
+        }
+        if ($minBudget !== null && $maxBudget !== null && $maxBudget < $minBudget) {
+            $errors['max_budget'] = 'Maximum budget cannot be less than minimum budget.';
+        }
+
+        if (!empty($errors)) {
+            $formattedErrors = [];
+            foreach ($errors as $k => $v) {
+                $formattedErrors[$k] = [$v];
+            }
+            Response::error(reset($errors), 422, $formattedErrors);
+        }
+
+        if (ProfileValidator::findDuplicateEmail($db, $email, $userId)) {
+            Response::error('This email address is already registered to another rider.', 409, [
+                'email' => ['This email address is already registered to another rider.']
+            ]);
+        }
+        if (ProfileValidator::findDuplicatePhone($db, $normalizedPhone, $userId)) {
+            Response::error('This phone number is already associated with another account.', 409, [
+                'phone_number' => ['This phone number is already associated with another account.']
+            ]);
+        }
+
+        $optStr = static function (mixed $v): ?string {
+            $s = trim((string)($v ?? ''));
+            return $s !== '' ? $s : null;
+        };
+
+        $startingCity = $optStr($input['starting_city'] ?? $city);
+        if ($startingCity === null && $cityState !== '') {
+            $startingCity = trim(explode(',', $cityState)[0]);
+        }
+        if ($startingCity !== null && $geocoding->isRawCoordinateOrId($startingCity)) {
+            $startingCity = $geocoding->sanitizePlaceLabel($startingCity, '') ?: null;
+        }
 
         try {
             $db->beginTransaction();
 
-            // 1. Update user core table (bio, city_state, full_name, phone_number)
-            $city = trim((string)($input['city'] ?? $input['starting_city'] ?? ''));
-            $state = trim((string)($input['state'] ?? ''));
-            $cityState = (!empty($city) && !empty($state)) ? "{$city}, {$state}" : ($city ?: ($input['city_state'] ?? null));
-
             $userStmt = $db->prepare('
-                UPDATE users SET 
-                    full_name = COALESCE(:full_name, full_name),
-                    phone_number = COALESCE(:phone_number, phone_number),
-                    age = COALESCE(:age, age),
-                    city_state = COALESCE(:city_state, city_state),
-                    bio = COALESCE(:bio, bio),
-                    avatar_url = COALESCE(:avatar_url, avatar_url),
-                    theme_preference = COALESCE(:theme_preference, theme_preference)
+                UPDATE users SET
+                    email = :email,
+                    full_name = :full_name,
+                    phone_number = :phone_number,
+                    age = :age,
+                    city_state = :city_state,
+                    bio = :bio,
+                    avatar_url = :avatar_url,
+                    theme_preference = :theme_preference
                 WHERE id = :id
             ');
             $userStmt->execute([
-                'full_name' => $input['name'] ?? $input['full_name'] ?? null,
-                'phone_number' => $input['phone'] ?? $input['phone_number'] ?? null,
+                'email' => $email,
+                'full_name' => $fullName,
+                'phone_number' => $normalizedPhone,
                 'age' => isset($input['age']) && is_numeric($input['age']) ? (int)$input['age'] : null,
                 'city_state' => $cityState,
-                'bio' => $input['bio'] ?? null,
-                'avatar_url' => $input['avatar_url'] ?? null,
-                'theme_preference' => $input['theme_preference'] ?? null,
+                'bio' => $optStr($input['bio'] ?? null),
+                'avatar_url' => ProfileValidator::resolvePublicAvatarUrl($effectiveAvatar),
+                'theme_preference' => $optStr($input['theme_preference'] ?? null) ?? ($existingRow['theme_preference'] ?? 'system'),
                 'id' => $userId
             ]);
 
-            // 2. Prepare brand + model
-            $brand = trim((string)($input['motorcycle_brand'] ?? ''));
-            $model = trim((string)($input['motorcycle_model'] ?? $input['model'] ?? ''));
-            $brandModel = (!empty($brand) && !empty($model)) ? "{$brand} {$model}" : ($brand ?: $model ?: ($input['motorcycle_brand_model'] ?? null));
-
-            // Prepare riding styles (accept array or comma-separated string)
-            $ridingStyles = null;
-            if (isset($input['riding_styles'])) {
-                if (is_array($input['riding_styles'])) {
-                    $ridingStyles = implode(', ', $input['riding_styles']);
-                } else {
-                    $ridingStyles = trim((string)$input['riding_styles']);
-                }
-            }
-
-            // Prepare destinations
-            $destinations = null;
-            if (isset($input['preferred_destinations'])) {
-                if (is_array($input['preferred_destinations'])) {
-                    $destinations = implode(', ', $input['preferred_destinations']);
-                } else {
-                    $destinations = trim((string)$input['preferred_destinations']);
-                }
-            }
-
-            // Budget handling (preferred_budget maps to max_budget or min_budget)
-            $budget = isset($input['preferred_budget']) ? (int)$input['preferred_budget'] : null;
-            $maxBudget = $budget ?? (isset($input['max_budget']) ? (int)$input['max_budget'] : 5000);
-            $minBudget = isset($input['min_budget']) ? (int)$input['min_budget'] : ($budget ? (int)($budget * 0.4) : 1000);
-
-            // Experience level normalization
-            $experienceLevel = $input['experience_level'] ?? $input['riding_experience'] ?? 'Intermediate';
-            $validLevels = ['Beginner', 'Intermediate', 'Experienced'];
-            if (!in_array($experienceLevel, $validLevels, true)) {
-                $experienceLevel = 'Intermediate';
-            }
-
-            $engineCc = isset($input['engine_capacity']) ? (int)$input['engine_capacity'] : (isset($input['motorcycle_cc']) ? (int)$input['motorcycle_cc'] : null);
-            $yearsExp = isset($input['years_experience']) ? (int)$input['years_experience'] : 1;
-
-            // 3. Upsert into rider_profiles
             $profileStmt = $db->prepare('
                 INSERT INTO rider_profiles (
-                    user_id, riding_experience, years_experience, motorcycle_brand_model, motorcycle_cc,
+                    user_id, riding_experience, years_experience, motorcycle_brand, motorcycle_model,
+                    motorcycle_brand_model, motorcycle_cc, motorcycle_registration_number,
                     riding_styles, typical_distance, preferred_destinations, preferred_group_size,
                     is_open_to_teams, is_willing_to_mentor, min_budget, max_budget,
                     preferred_duration, preferred_departure_time, travel_pace, accommodation_preference,
                     starting_city, helmet_gear_confirmed, emergency_contact_name, emergency_contact_phone,
-                    preferred_language, share_live_location, agree_safety_guidelines
+                    preferred_language, share_live_location, agree_safety_guidelines,
+                    profile_completed, profile_completed_at
                 ) VALUES (
-                    :user_id, :riding_experience, :years_experience, :motorcycle_brand_model, :motorcycle_cc,
+                    :user_id, :riding_experience, :years_experience, :motorcycle_brand, :motorcycle_model,
+                    :motorcycle_brand_model, :motorcycle_cc, :motorcycle_registration_number,
                     :riding_styles, :typical_distance, :preferred_destinations, :preferred_group_size,
                     :is_open_to_teams, :is_willing_to_mentor, :min_budget, :max_budget,
                     :preferred_duration, :preferred_departure_time, :travel_pace, :accommodation_preference,
                     :starting_city, :helmet_gear_confirmed, :emergency_contact_name, :emergency_contact_phone,
-                    :preferred_language, :share_live_location, :agree_safety_guidelines
+                    :preferred_language, :share_live_location, :agree_safety_guidelines,
+                    1, NOW()
                 ) ON DUPLICATE KEY UPDATE
                     riding_experience = VALUES(riding_experience),
                     years_experience = VALUES(years_experience),
-                    motorcycle_brand_model = COALESCE(VALUES(motorcycle_brand_model), motorcycle_brand_model),
-                    motorcycle_cc = COALESCE(VALUES(motorcycle_cc), motorcycle_cc),
-                    riding_styles = COALESCE(VALUES(riding_styles), riding_styles),
-                    typical_distance = COALESCE(VALUES(typical_distance), typical_distance),
-                    preferred_destinations = COALESCE(VALUES(preferred_destinations), preferred_destinations),
-                    preferred_group_size = COALESCE(VALUES(preferred_group_size), preferred_group_size),
+                    motorcycle_brand = VALUES(motorcycle_brand),
+                    motorcycle_model = VALUES(motorcycle_model),
+                    motorcycle_brand_model = VALUES(motorcycle_brand_model),
+                    motorcycle_cc = VALUES(motorcycle_cc),
+                    motorcycle_registration_number = VALUES(motorcycle_registration_number),
+                    riding_styles = VALUES(riding_styles),
+                    typical_distance = VALUES(typical_distance),
+                    preferred_destinations = VALUES(preferred_destinations),
+                    preferred_group_size = VALUES(preferred_group_size),
                     is_open_to_teams = VALUES(is_open_to_teams),
                     is_willing_to_mentor = VALUES(is_willing_to_mentor),
                     min_budget = VALUES(min_budget),
                     max_budget = VALUES(max_budget),
-                    preferred_duration = COALESCE(VALUES(preferred_duration), preferred_duration),
-                    preferred_departure_time = COALESCE(VALUES(preferred_departure_time), preferred_departure_time),
-                    travel_pace = COALESCE(VALUES(travel_pace), travel_pace),
-                    accommodation_preference = COALESCE(VALUES(accommodation_preference), accommodation_preference),
-                    starting_city = COALESCE(VALUES(starting_city), starting_city),
+                    preferred_duration = VALUES(preferred_duration),
+                    preferred_departure_time = VALUES(preferred_departure_time),
+                    travel_pace = VALUES(travel_pace),
+                    accommodation_preference = VALUES(accommodation_preference),
+                    starting_city = VALUES(starting_city),
                     helmet_gear_confirmed = VALUES(helmet_gear_confirmed),
-                    emergency_contact_name = COALESCE(VALUES(emergency_contact_name), emergency_contact_name),
-                    emergency_contact_phone = COALESCE(VALUES(emergency_contact_phone), emergency_contact_phone),
-                    preferred_language = COALESCE(VALUES(preferred_language), preferred_language),
+                    emergency_contact_name = VALUES(emergency_contact_name),
+                    emergency_contact_phone = VALUES(emergency_contact_phone),
+                    preferred_language = VALUES(preferred_language),
                     share_live_location = VALUES(share_live_location),
-                    agree_safety_guidelines = VALUES(agree_safety_guidelines)
+                    agree_safety_guidelines = VALUES(agree_safety_guidelines),
+                    profile_completed = 1,
+                    profile_completed_at = COALESCE(profile_completed_at, NOW())
             ');
 
             $profileStmt->execute([
                 'user_id' => $userId,
                 'riding_experience' => $experienceLevel,
                 'years_experience' => $yearsExp,
+                'motorcycle_brand' => $brand,
+                'motorcycle_model' => $model,
                 'motorcycle_brand_model' => $brandModel,
                 'motorcycle_cc' => $engineCc,
-                'riding_styles' => $ridingStyles,
-                'typical_distance' => $input['typical_distance'] ?? 'Medium (100-300 km)',
-                'preferred_destinations' => $destinations,
-                'preferred_group_size' => $input['preferred_group_size'] ?? 'Small (2-5 riders)',
+                'motorcycle_registration_number' => $regNo,
+                'riding_styles' => $ridingStylesStr,
+                'typical_distance' => $optStr($input['typical_distance'] ?? null),
+                'preferred_destinations' => $destinationsStr,
+                'preferred_group_size' => $optStr($input['preferred_group_size'] ?? null),
                 'is_open_to_teams' => isset($input['is_open_to_teams']) ? (int)(bool)$input['is_open_to_teams'] : 1,
                 'is_willing_to_mentor' => isset($input['is_willing_to_mentor']) ? (int)(bool)$input['is_willing_to_mentor'] : 0,
                 'min_budget' => $minBudget,
                 'max_budget' => $maxBudget,
-                'preferred_duration' => $input['preferred_duration'] ?? 'Weekend (2-3 days)',
-                'preferred_departure_time' => $input['preferred_departure_time'] ?? 'Early Morning (5:00 AM)',
-                'travel_pace' => $input['travel_pace'] ?? 'Moderate',
-                'accommodation_preference' => $input['accommodation_preference'] ?? 'Standard',
-                'starting_city' => $city ?: 'Chennai',
+                'preferred_duration' => $optStr($input['preferred_duration'] ?? null),
+                'preferred_departure_time' => $optStr($input['preferred_departure_time'] ?? null),
+                'travel_pace' => $optStr($input['travel_pace'] ?? null),
+                'accommodation_preference' => $optStr($input['accommodation_preference'] ?? null),
+                'starting_city' => $startingCity,
                 'helmet_gear_confirmed' => isset($input['helmet_gear_confirmed']) ? (int)(bool)$input['helmet_gear_confirmed'] : 1,
-                'emergency_contact_name' => $input['emergency_contact_name'] ?? null,
-                'emergency_contact_phone' => $input['emergency_contact_phone'] ?? null,
-                'preferred_language' => $input['preferred_language'] ?? 'English',
+                'emergency_contact_name' => $optStr($input['emergency_contact_name'] ?? null),
+                'emergency_contact_phone' => $optStr($input['emergency_contact_phone'] ?? null),
+                'preferred_language' => $optStr($input['preferred_language'] ?? null),
                 'share_live_location' => isset($input['share_live_location']) ? (int)(bool)$input['share_live_location'] : 1,
                 'agree_safety_guidelines' => isset($input['agree_safety_guidelines']) ? (int)(bool)$input['agree_safety_guidelines'] : 1
             ]);
 
             $db->commit();
-
-            // Fetch and return the updated profile
             $this->getProfile();
 
         } catch (\Exception $e) {
-            $db->rollBack();
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             Response::error('Failed to save profile: ' . $e->getMessage(), 500);
         }
     }
 
     public function uploadPhoto(): void {
-        $user = AuthMiddleware::authenticate(true);
-        if (!$user) {
-            $db = Database::getConnection();
-            $stmt = $db->query('SELECT id, email, full_name, avatar_url FROM users WHERE id = 1 LIMIT 1');
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        }
-        $userId = (int)($user['id'] ?? 1);
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
 
         $uploadDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'avatars';
         if (!is_dir($uploadDir)) {
@@ -295,10 +382,27 @@ class ProfileController {
                     $ext = 'jpg';
                 }
 
-                $data = base64_decode($base64);
-                if ($data === false) {
+                $data = base64_decode($base64, true);
+                if ($data === false || strlen($data) < 20) {
                     Response::error('Invalid base64 image data', 422);
                 }
+                if (strlen($data) > 6 * 1024 * 1024) {
+                    Response::error('Profile photo must be smaller than 6 MB', 422);
+                }
+                $imgInfo = @getimagesizefromstring($data);
+                if ($imgInfo === false) {
+                    Response::error('Unsupported or corrupted image file. Upload JPG, PNG, or WEBP.', 422);
+                }
+                $mimeToExt = [
+                    'image/jpeg' => 'jpg',
+                    'image/png' => 'png',
+                    'image/webp' => 'webp',
+                ];
+                $detectedMime = $imgInfo['mime'] ?? '';
+                if (!isset($mimeToExt[$detectedMime])) {
+                    Response::error('Unsupported image format. Please use JPG, PNG, or WEBP.', 422);
+                }
+                $ext = $mimeToExt[$detectedMime];
 
                 $filename = 'avatar_' . $userId . '_' . time() . '.' . $ext;
                 $dest = $uploadDir . DIRECTORY_SEPARATOR . $filename;
@@ -330,6 +434,8 @@ class ProfileController {
 
         Response::success([
             'user_id' => $userId,
+            'url' => $fullUrl,
+            'relative_url' => $avatarRelativePath,
             'avatar_url' => $avatarRelativePath,
             'full_url' => $fullUrl
         ], 'Profile photo updated and saved successfully');

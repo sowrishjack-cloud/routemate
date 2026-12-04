@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS `users` (
     `created_at` datetime NOT NULL DEFAULT current_timestamp(),
     `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
     `is_verified` tinyint(1) NOT NULL DEFAULT 0,
+    `email_verified` tinyint(1) NOT NULL DEFAULT 0,
+    `account_status` enum('pending_verification','active','suspended') NOT NULL DEFAULT 'pending_verification',
     `role` varchar(20) NOT NULL DEFAULT 'user',
     `theme_preference` varchar(20) DEFAULT 'system',
     PRIMARY KEY (`id`),
@@ -352,7 +354,7 @@ CREATE TABLE IF NOT EXISTS `verification_documents` (
     `id` int(11) NOT NULL AUTO_INCREMENT,
     `user_id` int(11) NOT NULL,
     `verification_id` int(11) DEFAULT NULL,
-    `doc_slot` enum('driving_licence','motorcycle_rc','selfie') NOT NULL,
+    `doc_slot` enum('driving_licence','motorcycle_rc','selfie','number_plate') NOT NULL,
     `document_type` varchar(60) NOT NULL DEFAULT 'Driving Licence',
     `original_filename` varchar(255) NOT NULL,
     `stored_filename` varchar(255) NOT NULL,
@@ -367,6 +369,44 @@ CREATE TABLE IF NOT EXISTS `verification_documents` (
     KEY `idx_vd_verification` (`verification_id`),
     CONSTRAINT `fk_vd_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_vd_verification` FOREIGN KEY (`verification_id`) REFERENCES `rider_verifications` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15b. EMAIL OTPS
+CREATE TABLE IF NOT EXISTS `email_otps` (
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) DEFAULT NULL,
+    `email` varchar(191) NOT NULL,
+    `otp_hash` varchar(255) NOT NULL,
+    `pending_payload_json` text DEFAULT NULL,
+    `attempts` int(11) NOT NULL DEFAULT 0,
+    `max_attempts` int(11) NOT NULL DEFAULT 5,
+    `expires_at` datetime NOT NULL,
+    `last_sent_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `verified_at` datetime DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    PRIMARY KEY (`id`),
+    KEY `idx_email_otps_email` (`email`),
+    KEY `idx_email_otps_user` (`user_id`),
+    CONSTRAINT `fk_email_otps_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15c. VEHICLE NUMBER PLATE VERIFICATIONS
+CREATE TABLE IF NOT EXISTS `vehicle_verifications` (
+    `verification_id` int(11) NOT NULL AUTO_INCREMENT,
+    `user_id` int(11) NOT NULL,
+    `vehicle_number` varchar(30) NOT NULL,
+    `normalized_vehicle_number` varchar(20) NOT NULL,
+    `number_plate_image` varchar(255) NOT NULL,
+    `ocr_extracted_number` varchar(30) DEFAULT NULL,
+    `verification_status` enum('not_uploaded','pending','text_detected','verified','rejected') NOT NULL DEFAULT 'pending',
+    `verified_at` datetime DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+    `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+    PRIMARY KEY (`verification_id`),
+    UNIQUE KEY `uk_vv_user` (`user_id`),
+    UNIQUE KEY `uk_vv_norm_vehicle` (`normalized_vehicle_number`),
+    KEY `idx_vv_status` (`verification_status`),
+    CONSTRAINT `fk_vv_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 16. RIDER REVIEWS

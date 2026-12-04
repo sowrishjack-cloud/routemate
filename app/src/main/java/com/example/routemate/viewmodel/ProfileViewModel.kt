@@ -45,6 +45,16 @@ data class ProfileState(
     val motorcycleCc: String = "",
     val motorcycleRegistrationNumber: String = "",
 
+    // Mandatory Number Plate Proof & OCR Verification
+    val numberPlateImageUri: Uri? = null,
+    val numberPlateImageUrl: String? = null,
+    val numberPlateDocId: Int? = null,
+    val numberPlateStatus: String = "not_uploaded", // not_uploaded, uploading, verified, pending, mismatch, failed
+    val ocrExtractedPlate: String = "",
+    val isUploadingNumberPlate: Boolean = false,
+    val numberPlateMessage: String? = null,
+    val numberPlateError: String? = null,
+
     // Riding Experience (All Required)
     val ridingExperience: String = "",
     val yearsExperience: String = "",
@@ -91,7 +101,9 @@ data class ProfileState(
 }
 
 class ProfileViewModel(
-    private val repository: ProfileRepository = ProfileRepository()
+    private val repository: ProfileRepository = ProfileRepository(),
+    private val verificationRepository: com.example.routemate.data.repository.VerificationRepository =
+        com.example.routemate.data.repository.VerificationRepository()
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ProfileState())
     val uiState: StateFlow<ProfileState> = _uiState.asStateFlow()
@@ -115,6 +127,7 @@ class ProfileViewModel(
                     _uiState.update { current ->
                         applyDtoToState(current, dto).copy(isLoading = false)
                     }
+                    loadNumberPlateStatus()
                 },
                 onFailure = { error ->
                     _uiState.update {
@@ -327,6 +340,237 @@ class ProfileViewModel(
 
     fun clearMessages() {
         _uiState.update { it.copy(validationError = null, successMessage = null) }
+    }
+
+    fun loadNumberPlateStatus() {
+        viewModelScope.launch {
+            verificationRepository.getStatus().onSuccess { verStatus ->
+                val vv = verStatus.vehicleVerification
+                val plateStatus = when (vv?.numberPlateStatus?.lowercase()) {
+                    "verified" -> "verified"
+                    "pending", "text_detected" -> "pending"
+                    "rejected" -> "failed"
+                    else -> if (_uiState.value.numberPlateImageUri != null) _uiState.value.numberPlateStatus else "not_uploaded"
+                }
+                _uiState.update {
+                    it.copy(
+                        numberPlateImageUrl = vv?.numberPlateImage ?: it.numberPlateImageUrl,
+                        numberPlateStatus = plateStatus,
+                        ocrExtractedPlate = vv?.ocrExtractedNumber ?: it.ocrExtractedPlate
+                    )
+                }
+            }
+        }
+    }
+
+    fun uploadAndVerifyNumberPlateProof(context: Context, uri: Uri) {
+        val enteredRegRaw = _uiState.value.motorcycleRegistrationNumber.trim()
+        val enteredNorm = com.example.routemate.utils.NumberPlateOcrHelper.normalizePlate(enteredRegRaw)
+        if (!isValidRegistrationNumber(enteredRegRaw)) {
+            _uiState.update {
+                it.copy(
+                    fieldErrors = it.fieldErrors + (FIELD_MOTORCYCLE_REG to "Enter valid Registration Number (e.g. TN 01 AB 1234) before uploading proof."),
+                    numberPlateError = "Please enter your valid Motorcycle Registration Number first."
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                numberPlateImageUri = uri,
+                numberPlateStatus = "uploading",
+                isUploadingNumberPlate = true,
+                numberPlateError = null,
+                numberPlateMessage = "Validating and uploading number plate proof...",
+                fieldErrors = it.fieldErrors - FIELD_NUMBER_PLATE_PROOF
+            )
+        }
+
+        viewModelScope.launch {
+            val preparedRes = withContext(Dispatchers.IO) {
+                com.example.routemate.utils.VerificationFileUtils.prepareFileFromUri(
+                    context = context,
+                    uri = uri,
+                    allowPdf = false,
+                    slotKey = "number_plate"
+                )
+            }
+            val prepared = preparedRes.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        isUploadingNumberPlate = false,
+                        numberPlateStatus = "failed",
+                        numberPlateImageUri = null,
+                        numberPlateMessage = null,
+                        numberPlateError = err.localizedMessage ?: "Invalid image file. Please select a valid JPG, JPEG, or PNG."
+                    )
+                }
+                return@launch
+            }
+
+            if (prepared.mimeType !in setOf("image/jpeg", "image/jpg", "image/png")) {
+                _uiState.update {
+                    it.copy(
+                        isUploadingNumberPlate = false,
+                        numberPlateStatus = "failed",
+                        numberPlateImageUri = null,
+                        numberPlateMessage = null,
+                        numberPlateError = "Only JPG, JPEG, and PNG images are accepted for number plate proof."
+                    )
+                }
+                return@launch
+            }
+
+            val uploadRes = verificationRepository.uploadDocument(
+                docSlot = "number_plate",
+                documentType = "Motorcycle Number Plate",
+                file = prepared.file,
+                originalFilename = prepared.displayName,
+                mimeType = prepared.mimeType,
+                onProgress = {}
+            )
+
+            val uploadedDoc = uploadRes.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        isUploadingNumberPlate = false,
+                        numberPlateStatus = "failed",
+                        numberPlateMessage = null,
+                        numberPlateError = err.localizedMessage ?: "Failed to upload number plate photo."
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update {
+                it.copy(
+                    numberPlateDocId = uploadedDoc.id,
+                    numberPlateImageUrl = uploadedDoc.fileUrl,
+                    numberPlateMessage = "Running OCR to verify registration number..."
+                )
+            }
+
+            val ocrRes = withContext(Dispatchers.Default) {
+                com.example.routemate.utils.NumberPlateOcrHelper.extractNumberPlate(context, uri)
+            }
+            val ocrData = ocrRes.getOrNull()
+            val ocrNorm = ocrData?.normalizedPlate.orEmpty()
+            val ocrDisplay = ocrData?.detectedPlate.orEmpty()
+
+            if (ocrNorm.isNotBlank() && ocrNorm == enteredNorm) {
+                val verifyRes = verificationRepository.verifyNumberPlate(
+                    vehicleNumber = enteredRegRaw,
+                    ocrExtractedNumber = ocrNorm,
+                    documentId = uploadedDoc.id,
+                    manualReview = false
+                )
+                verifyRes.fold(
+                    onSuccess = { data ->
+                        _uiState.update {
+                            it.copy(
+                                isUploadingNumberPlate = false,
+                                numberPlateStatus = "verified",
+                                ocrExtractedPlate = ocrDisplay,
+                                numberPlateError = null,
+                                numberPlateMessage = data.message ?: "Number plate verified! Matches $ocrDisplay.",
+                                fieldErrors = it.fieldErrors - FIELD_NUMBER_PLATE_PROOF
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        _uiState.update {
+                            it.copy(
+                                isUploadingNumberPlate = false,
+                                numberPlateStatus = "failed",
+                                ocrExtractedPlate = ocrDisplay,
+                                numberPlateMessage = null,
+                                numberPlateError = err.localizedMessage ?: "Number plate verification failed."
+                            )
+                        }
+                    }
+                )
+            } else if (ocrData?.isValidIndianFormat == true && ocrNorm != enteredNorm) {
+                _uiState.update {
+                    it.copy(
+                        isUploadingNumberPlate = false,
+                        numberPlateStatus = "mismatch",
+                        ocrExtractedPlate = ocrDisplay,
+                        numberPlateMessage = null,
+                        numberPlateError = "OCR extracted '$ocrDisplay' which does not match entered '$enteredRegRaw'. Upload a clearer photo or request manual review."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isUploadingNumberPlate = false,
+                        numberPlateStatus = "low_confidence",
+                        ocrExtractedPlate = ocrDisplay,
+                        numberPlateMessage = "OCR could not clearly read the plate. Retake a clearer photo or request manual review.",
+                        numberPlateError = null
+                    )
+                }
+            }
+        }
+    }
+
+    fun requestManualNumberPlateReview() {
+        val state = _uiState.value
+        val regRaw = state.motorcycleRegistrationNumber.trim()
+        val docId = state.numberPlateDocId
+        if (!isValidRegistrationNumber(regRaw) || (docId == null && state.numberPlateImageUrl.isNullOrBlank())) {
+            _uiState.update { it.copy(numberPlateError = "Please upload a number plate photo first.") }
+            return
+        }
+        _uiState.update { it.copy(isUploadingNumberPlate = true, numberPlateError = null) }
+        viewModelScope.launch {
+            val res = verificationRepository.verifyNumberPlate(
+                vehicleNumber = regRaw,
+                ocrExtractedNumber = state.ocrExtractedPlate.ifBlank { null },
+                documentId = docId,
+                numberPlateImage = state.numberPlateImageUrl,
+                manualReview = true
+            )
+            res.fold(
+                onSuccess = { data ->
+                    _uiState.update {
+                        it.copy(
+                            isUploadingNumberPlate = false,
+                            numberPlateStatus = "pending",
+                            numberPlateError = null,
+                            numberPlateMessage = data.message ?: "Submitted for manual review.",
+                            fieldErrors = it.fieldErrors - FIELD_NUMBER_PLATE_PROOF
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isUploadingNumberPlate = false,
+                            numberPlateError = err.localizedMessage ?: "Could not submit for manual review."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun removeNumberPlateProof() {
+        val docId = _uiState.value.numberPlateDocId
+        _uiState.update {
+            it.copy(
+                numberPlateImageUri = null,
+                numberPlateImageUrl = null,
+                numberPlateDocId = null,
+                numberPlateStatus = "not_uploaded",
+                ocrExtractedPlate = "",
+                numberPlateMessage = null,
+                numberPlateError = null
+            )
+        }
+        if (docId != null) {
+            viewModelScope.launch { verificationRepository.deleteDocument(docId) }
+        }
     }
 
     fun saveProfile(onCompleted: () -> Unit = {}) {
@@ -600,6 +844,7 @@ class ProfileViewModel(
         const val FIELD_MOTORCYCLE_MODEL = "motorcycle_model"
         const val FIELD_MOTORCYCLE_CC = "motorcycle_cc"
         const val FIELD_MOTORCYCLE_REG = "motorcycle_registration_number"
+        const val FIELD_NUMBER_PLATE_PROOF = "number_plate_proof"
         const val FIELD_RIDING_EXPERIENCE = "riding_experience"
         const val FIELD_YEARS_EXPERIENCE = "years_experience"
         const val FIELD_RIDING_STYLES = "riding_styles"
@@ -715,9 +960,6 @@ class ProfileViewModel(
             if (cc == null || cc < 50 || cc > 2500) {
                 errors[FIELD_MOTORCYCLE_CC] = "Enter valid Engine Capacity (50-2500 CC)."
             }
-            if (!isValidRegistrationNumber(state.motorcycleRegistrationNumber)) {
-                errors[FIELD_MOTORCYCLE_REG] = "Enter valid Registration Number (e.g. TN01AB1234)."
-            }
             if (EXPERIENCE_LEVELS.none { it.equals(state.ridingExperience.trim(), ignoreCase = true) }) {
                 errors[FIELD_RIDING_EXPERIENCE] = "Select your Riding Experience Level."
             }
@@ -743,7 +985,7 @@ class ProfileViewModel(
 
         fun computeCompletionPercentage(state: ProfileState): Int {
             val missingCount = validateMandatoryFields(state).size
-            val totalMandatory = 12
+            val totalMandatory = 11
             val completed = (totalMandatory - missingCount).coerceIn(0, totalMandatory)
             return (completed * 100) / totalMandatory
         }

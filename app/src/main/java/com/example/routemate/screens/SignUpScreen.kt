@@ -38,8 +38,11 @@ import com.example.routemate.data.repository.AuthRepository
 import com.example.routemate.data.remote.SessionManager
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.ui.theme.*
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 @Composable
 fun SignUpScreen(
@@ -65,6 +68,40 @@ fun SignUpScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
     var showServerConfig by remember { mutableStateOf(false) }
+
+    // Firebase Email Verification step state
+    var isOtpStep by remember { mutableStateOf(false) }
+    var pendingOtpEmail by remember { mutableStateOf("") }
+    var resendCooldownSec by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(isOtpStep, resendCooldownSec) {
+        if (isOtpStep && resendCooldownSec > 0) {
+            delay(1000L)
+            resendCooldownSec -= 1
+        }
+    }
+
+    // Automatically refresh Firebase user verification status when returning from Gmail app
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, isOtpStep) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && isOtpStep && !isLoading) {
+                scope.launch {
+                    try {
+                        val fbUser = FirebaseAuth.getInstance().currentUser ?: return@launch
+                        fbUser.reload().await()
+                        if (fbUser.isEmailVerified) {
+                            successMessage = "Gmail verified! Tap 'I Have Verified My Gmail' or wait to finish registration."
+                            errorMessage = null
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val bgGradient = if (isDark) {
         listOf(Color(0xFF071120), DarkBackground, Color(0xFF0B192E))
@@ -243,17 +280,18 @@ fun SignUpScreen(
                         shape = RoundedCornerShape(14.dp)
                     )
 
-                    // Email Address
+                    // Email Address (Personal Gmail required)
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it; errorMessage = null },
-                        label = { Text("Email Address") },
-                        placeholder = { Text("rider@routemate.dev") },
+                        label = { Text("Personal Gmail Address") },
+                        placeholder = { Text("yourname@gmail.com") },
                         leadingIcon = {
                             Icon(Icons.Default.Email, contentDescription = null, tint = if (isDark) Cyan else OceanBlue)
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        enabled = !isOtpStep,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                         shape = RoundedCornerShape(14.dp)
                     )
@@ -348,66 +386,247 @@ fun SignUpScreen(
                         )
                     }
 
-                    // Create Account Button
-                    Button(
-                        onClick = {
-                            when {
-                                fullName.isBlank() -> errorMessage = "Please enter your full name."
-                                email.isBlank() || !email.contains("@") -> errorMessage = "Please enter a valid email address."
-                                phone.length != 10 -> errorMessage = "Mobile number must be exactly 10 digits."
-                                password.length < 6 -> errorMessage = "Password must be at least 6 characters."
-                                password != confirmPassword -> errorMessage = "Passwords do not match."
-                                !termsAccepted -> errorMessage = "You must accept the terms and conditions."
-                                else -> {
-                                    isLoading = true
-                                    errorMessage = null
-                                    scope.launch {
-                                        val result = authRepository.register(
-                                            email = email.trim(),
-                                            password = password.trim(),
-                                            fullName = fullName.trim(),
-                                            phone = phone.trim(),
-                                            city = null
-                                        )
-                                        isLoading = false
-                                        result.fold(
-                                            onSuccess = {
-                                                successMessage = "Account created successfully! Redirecting..."
-                                                scope.launch {
-                                                    delay(1200)
-                                                    onSignUpSuccess()
-                                                }
-                                            },
-                                            onFailure = { err ->
-                                                errorMessage = err.localizedMessage ?: "Registration failed. Check server connection."
+                    if (!isOtpStep) {
+                        // Send OTP & Create Account Button
+                        Button(
+                            onClick = {
+                                val normalizedEmail = email.trim().lowercase()
+                                val isGmail = normalizedEmail.endsWith("@gmail.com") || normalizedEmail.endsWith("@googlemail.com")
+                                when {
+                                    fullName.isBlank() -> errorMessage = "Please enter your full name."
+                                    !android.util.Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches() || !isGmail ->
+                                        errorMessage = "Please enter a valid personal Gmail address (@gmail.com)."
+                                    phone.length != 10 -> errorMessage = "Mobile number must be exactly 10 digits."
+                                    password.length < 6 -> errorMessage = "Password must be at least 6 characters."
+                                    password != confirmPassword -> errorMessage = "Passwords do not match."
+                                    !termsAccepted -> errorMessage = "You must accept the terms and conditions."
+                                    else -> {
+                                        isLoading = true
+                                        errorMessage = null
+                                        successMessage = null
+                                        scope.launch {
+                                            val dupCheck = authRepository.checkEmail(normalizedEmail)
+                                            val dup = dupCheck.getOrNull()
+                                            if (dup != null && !dup.available && dup.emailVerified) {
+                                                isLoading = false
+                                                errorMessage = dup.message ?: "This Gmail account is already registered. Please log in using your existing account."
+                                                return@launch
                                             }
+                                            try {
+                                                val fbAuth = FirebaseAuth.getInstance()
+                                                val fbUser = try {
+                                                    fbAuth.createUserWithEmailAndPassword(normalizedEmail, password.trim()).await().user
+                                                } catch (_: FirebaseAuthUserCollisionException) {
+                                                    fbAuth.signInWithEmailAndPassword(normalizedEmail, password.trim()).await().user
+                                                }
+                                                if (fbUser == null) {
+                                                    isLoading = false
+                                                    errorMessage = "Unable to start Firebase verification. Please try again."
+                                                    return@launch
+                                                }
+                                                fbUser.reload().await()
+                                                if (fbUser.isEmailVerified) {
+                                                    val idToken = fbUser.getIdToken(true).await().token
+                                                    if (idToken.isNullOrBlank()) {
+                                                        isLoading = false
+                                                        errorMessage = "Failed to obtain Firebase verification token."
+                                                        return@launch
+                                                    }
+                                                    val regRes = authRepository.registerWithFirebase(
+                                                        email = normalizedEmail,
+                                                        password = password.trim(),
+                                                        fullName = fullName.trim(),
+                                                        phone = phone.trim(),
+                                                        city = null,
+                                                        firebaseIdToken = idToken
+                                                    )
+                                                    fbAuth.signOut()
+                                                    isLoading = false
+                                                    regRes.fold(
+                                                        onSuccess = {
+                                                            successMessage = "Email successfully verified! Account registered."
+                                                            delay(1000)
+                                                            onSignInClick()
+                                                        },
+                                                        onFailure = { err ->
+                                                            errorMessage = err.localizedMessage ?: "Registration failed."
+                                                        }
+                                                    )
+                                                } else {
+                                                    fbUser.sendEmailVerification().await()
+                                                    isLoading = false
+                                                    pendingOtpEmail = normalizedEmail
+                                                    resendCooldownSec = 60
+                                                    isOtpStep = true
+                                                    successMessage = "Verification email sent. Please check your Gmail inbox."
+                                                }
+                                            } catch (fbEx: IllegalStateException) {
+                                                isLoading = false
+                                                errorMessage = "Firebase is not configured in this build (missing google-services.json)."
+                                            } catch (ex: Exception) {
+                                                isLoading = false
+                                                errorMessage = ex.localizedMessage ?: "Failed to send Firebase verification email."
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isDark) Cyan else OceanBlue,
+                                contentColor = if (isDark) DeepNavy else Color.White
+                            )
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = if (isDark) DeepNavy else Color.White
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text("Sending Verification Email...", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            } else {
+                                Text("Send OTP & Register", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    } else {
+                        // Firebase Email Verification Section
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isDark) DarkSurfaceVariant else IceBlue,
+                            border = BorderStroke(1.dp, if (isDark) DarkBorder else Color(0xFFCCE0FF))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    "Verify Your Gmail Address",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = primaryTextColor
+                                )
+                                Text(
+                                    "We sent a verification link to $pendingOtpEmail. Please check your Gmail inbox (and Spam folder), click the link, then tap Continue below.",
+                                    fontSize = 12.sp,
+                                    color = secondaryTextColor
+                                )
+                                Button(
+                                    onClick = {
+                                        isLoading = true
+                                        errorMessage = null
+                                        scope.launch {
+                                            try {
+                                                val fbAuth = FirebaseAuth.getInstance()
+                                                val fbUser = fbAuth.currentUser
+                                                if (fbUser == null) {
+                                                    isLoading = false
+                                                    errorMessage = "Verification session expired. Please resend the verification email."
+                                                    return@launch
+                                                }
+                                                fbUser.reload().await()
+                                                if (!fbUser.isEmailVerified) {
+                                                    isLoading = false
+                                                    errorMessage = "Email not verified. Please click the verification link in your Gmail inbox."
+                                                    return@launch
+                                                }
+                                                val idToken = fbUser.getIdToken(true).await().token
+                                                if (idToken.isNullOrBlank()) {
+                                                    isLoading = false
+                                                    errorMessage = "Verification link expired or token unavailable. Please try again."
+                                                    return@launch
+                                                }
+                                                val regRes = authRepository.registerWithFirebase(
+                                                    email = pendingOtpEmail,
+                                                    password = password.trim(),
+                                                    fullName = fullName.trim(),
+                                                    phone = phone.trim(),
+                                                    city = null,
+                                                    firebaseIdToken = idToken
+                                                )
+                                                fbAuth.signOut()
+                                                isLoading = false
+                                                regRes.fold(
+                                                    onSuccess = {
+                                                        successMessage = "Email successfully verified! Redirecting to Sign In..."
+                                                        delay(1000)
+                                                        onSignInClick()
+                                                    },
+                                                    onFailure = { err ->
+                                                        errorMessage = err.localizedMessage ?: "Registration failed."
+                                                    }
+                                                )
+                                            } catch (ex: Exception) {
+                                                isLoading = false
+                                                errorMessage = ex.localizedMessage ?: "Verification check failed."
+                                            }
+                                        }
+                                    },
+                                    enabled = !isLoading,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AccentGreen,
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Text(if (isLoading) "Checking Verification..." else "I Have Verified My Gmail", fontWeight = FontWeight.Bold)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            isOtpStep = false
+                                            errorMessage = null
+                                            successMessage = null
+                                        },
+                                        enabled = !isLoading
+                                    ) {
+                                        Text("Edit Gmail", fontSize = 12.sp)
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            isLoading = true
+                                            errorMessage = null
+                                            scope.launch {
+                                                try {
+                                                    val fbUser = FirebaseAuth.getInstance().currentUser
+                                                    if (fbUser == null) {
+                                                        isLoading = false
+                                                        errorMessage = "Verification session expired. Tap Edit Gmail and try again."
+                                                        return@launch
+                                                    }
+                                                    fbUser.sendEmailVerification().await()
+                                                    isLoading = false
+                                                    resendCooldownSec = 60
+                                                    successMessage = "Verification email resent to $pendingOtpEmail. Please check your Gmail inbox."
+                                                } catch (ex: Exception) {
+                                                    isLoading = false
+                                                    errorMessage = ex.localizedMessage ?: "Could not resend verification email."
+                                                }
+                                            }
+                                        },
+                                        enabled = !isLoading && resendCooldownSec == 0
+                                    ) {
+                                        Text(
+                                            if (resendCooldownSec > 0) "Resend Email (${resendCooldownSec}s)" else "Resend Verification Email",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = if (resendCooldownSec == 0) (if (isDark) Cyan else OceanBlue) else secondaryTextColor
                                         )
                                     }
                                 }
                             }
-                        },
-                        enabled = !isLoading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isDark) Cyan else OceanBlue,
-                            contentColor = if (isDark) DeepNavy else Color.White
-                        )
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = if (isDark) DeepNavy else Color.White
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text("Creating account...", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        } else {
-                            Text("Create Account", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Spacer(Modifier.width(8.dp))
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     }
                 }

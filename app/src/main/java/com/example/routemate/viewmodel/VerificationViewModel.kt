@@ -24,7 +24,8 @@ import java.io.File
 enum class VerificationSlot(val apiSlot: String, val defaultDocType: String, val allowPdf: Boolean) {
     DRIVING_LICENCE("driving_licence", "Driving Licence", true),
     MOTORCYCLE_RC("motorcycle_rc", "Motorcycle RC", true),
-    SELFIE("selfie", "Selfie Photo", false);
+    SELFIE("selfie", "Selfie Photo", false),
+    NUMBER_PLATE("number_plate", "Motorcycle Number Plate", false);
 
     companion object {
         fun fromApiSlot(slot: String): VerificationSlot? = entries.firstOrNull { it.apiSlot == slot }
@@ -73,6 +74,12 @@ data class VerificationUiState(
     val drivingLicence: AttachmentSlotState = AttachmentSlotState(VerificationSlot.DRIVING_LICENCE),
     val motorcycleRc: AttachmentSlotState = AttachmentSlotState(VerificationSlot.MOTORCYCLE_RC),
     val selfie: AttachmentSlotState = AttachmentSlotState(VerificationSlot.SELFIE),
+    val numberPlate: AttachmentSlotState = AttachmentSlotState(VerificationSlot.NUMBER_PLATE),
+    val ocrExtractedPlate: String = "",
+    val ocrRawText: String = "",
+    val isRunningOcr: Boolean = false,
+    val isVerifyingPlate: Boolean = false,
+    val plateMessage: String? = null,
     val idPhotoUri: Uri? = null,
     val selfiePhotoUri: Uri? = null,
     val isLoading: Boolean = false,
@@ -90,6 +97,7 @@ data class VerificationUiState(
         VerificationSlot.DRIVING_LICENCE -> drivingLicence
         VerificationSlot.MOTORCYCLE_RC -> motorcycleRc
         VerificationSlot.SELFIE -> selfie
+        VerificationSlot.NUMBER_PLATE -> numberPlate
     }
 }
 
@@ -150,6 +158,7 @@ class VerificationViewModel(
         var dl = state.drivingLicence
         var rc = state.motorcycleRc
         var sf = state.selfie
+        var np = state.numberPlate
 
         for (doc in serverDocs) {
             val slot = VerificationSlot.fromApiSlot(doc.docSlot) ?: continue
@@ -157,6 +166,7 @@ class VerificationViewModel(
                 VerificationSlot.DRIVING_LICENCE -> dl
                 VerificationSlot.MOTORCYCLE_RC -> rc
                 VerificationSlot.SELFIE -> sf
+                VerificationSlot.NUMBER_PLATE -> np
             }
             // Don't clobber an active local retry/upload or matching already-cached doc
             if (existing.stage == AttachmentUploadStage.UPLOADING || existing.stage == AttachmentUploadStage.PREPARING) {
@@ -186,6 +196,7 @@ class VerificationViewModel(
                 VerificationSlot.DRIVING_LICENCE -> dl = updatedSlot
                 VerificationSlot.MOTORCYCLE_RC -> rc = updatedSlot
                 VerificationSlot.SELFIE -> sf = updatedSlot
+                VerificationSlot.NUMBER_PLATE -> np = updatedSlot
             }
         }
 
@@ -196,6 +207,7 @@ class VerificationViewModel(
             drivingLicence = dl,
             motorcycleRc = rc,
             selfie = sf,
+            numberPlate = np,
             idPhotoUri = nextIdUri,
             selfiePhotoUri = nextSelfieUri
         )
@@ -409,7 +421,7 @@ class VerificationViewModel(
             when (slot) {
                 VerificationSlot.DRIVING_LICENCE -> state.copy(idPhotoUri = null)
                 VerificationSlot.SELFIE -> state.copy(selfiePhotoUri = null)
-                VerificationSlot.MOTORCYCLE_RC -> state
+                VerificationSlot.MOTORCYCLE_RC, VerificationSlot.NUMBER_PLATE -> state
             }
         }
 
@@ -588,11 +600,94 @@ class VerificationViewModel(
                 VerificationSlot.DRIVING_LICENCE -> state.copy(drivingLicence = transform(state.drivingLicence))
                 VerificationSlot.MOTORCYCLE_RC -> state.copy(motorcycleRc = transform(state.motorcycleRc))
                 VerificationSlot.SELFIE -> state.copy(selfie = transform(state.selfie))
+                VerificationSlot.NUMBER_PLATE -> state.copy(numberPlate = transform(state.numberPlate))
             }
         }
     }
 
+    fun attachAndRunNumberPlateOcr(context: Context, sourceUri: Uri) {
+        _uiState.update { it.copy(isRunningOcr = true, errorMessage = null, plateMessage = null) }
+        attachAndUploadFile(
+            context = context,
+            slot = VerificationSlot.NUMBER_PLATE,
+            sourceUri = sourceUri,
+            documentTypeLabel = "Motorcycle Number Plate"
+        )
+        viewModelScope.launch {
+            val ocrRes = withContext(Dispatchers.Default) {
+                com.example.routemate.utils.NumberPlateOcrHelper.extractNumberPlate(context, sourceUri)
+            }
+            ocrRes.fold(
+                onSuccess = { res ->
+                    _uiState.update {
+                        it.copy(
+                            isRunningOcr = false,
+                            ocrExtractedPlate = res.detectedPlate,
+                            ocrRawText = res.rawText,
+                            plateMessage = if (res.isValidIndianFormat) {
+                                "OCR detected: ${res.detectedPlate}. Please confirm or edit if needed."
+                            } else if (res.detectedPlate.isNotBlank()) {
+                                "OCR read '${res.detectedPlate}'. Please verify/correct to Indian format (e.g. TN 01 AB 1234)."
+                            } else {
+                                "Could not auto-read plate text. Please type your registration number below."
+                            }
+                        )
+                    }
+                },
+                onFailure = {
+                    _uiState.update {
+                        it.copy(
+                            isRunningOcr = false,
+                            plateMessage = "OCR could not read image text. Please enter your registration number manually."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun verifyNumberPlate(vehicleNumberInput: String) {
+        val norm = com.example.routemate.utils.NumberPlateOcrHelper.normalizePlate(vehicleNumberInput)
+        if (!com.example.routemate.utils.NumberPlateOcrHelper.isValidIndianPlate(norm)) {
+            _uiState.update {
+                it.copy(errorMessage = "Invalid Indian vehicle registration format (e.g. TN 01 AB 1234, KA 03 MN 5678).")
+            }
+            return
+        }
+        val docId = _uiState.value.numberPlate.serverDocId
+        val ocrHint = _uiState.value.ocrExtractedPlate.ifBlank { null }
+
+        _uiState.update { it.copy(isVerifyingPlate = true, errorMessage = null, plateMessage = null) }
+        viewModelScope.launch {
+            val res = repository.verifyNumberPlate(
+                vehicleNumber = vehicleNumberInput.trim(),
+                ocrExtractedNumber = ocrHint,
+                documentId = docId
+            )
+            res.fold(
+                onSuccess = { data ->
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingPlate = false,
+                            plateMessage = data.message ?: "Number plate text detected and saved.",
+                            successMessage = data.statusLabel
+                        )
+                    }
+                    loadStatus(showLoader = false)
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingPlate = false,
+                            errorMessage = err.localizedMessage ?: "Number plate verification failed."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun clearMessages() {
-        _uiState.update { it.copy(errorMessage = null, successMessage = null, adminMessage = null) }
+        _uiState.update { it.copy(errorMessage = null, successMessage = null, adminMessage = null, plateMessage = null) }
     }
 }

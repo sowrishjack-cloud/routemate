@@ -49,8 +49,13 @@ data class BestTimeForecastDayDto(
 
 data class BestTimePredictionDto(
     @SerializedName("destination") val destination: String = "",
+    @SerializedName("starting_location") val startingLocation: String? = null,
+    @SerializedName("travel_date") val travelDate: String? = null,
     @SerializedName("altitude_meters") val altitudeMeters: Int = 0,
     @SerializedName("difficulty") val difficulty: String = "Moderate",
+    @SerializedName("estimated_riding_duration") val estimatedRidingDuration: String? = null,
+    @SerializedName("recommended_departure_time") val recommendedDepartureTime: String? = null,
+    @SerializedName("best_riding_window") val bestRidingWindow: String? = null,
     @SerializedName("recommended_travel_period") val recommendedTravelPeriod: String = "",
     @SerializedName("seasonal_pattern") val seasonalPattern: String = "",
     @SerializedName("crowd_prediction") val crowdPrediction: String = "",
@@ -60,6 +65,8 @@ data class BestTimePredictionDto(
     @SerializedName("temp_min_c") val tempMinC: Double? = null,
     @SerializedName("temp_max_c") val tempMaxC: Double? = null,
     @SerializedName("rain_probability_pct") val rainProbabilityPct: Int? = null,
+    @SerializedName("rain_and_wind_warnings") val rainAndWindWarnings: List<String> = emptyList(),
+    @SerializedName("safety_recommendations") val safetyRecommendations: List<String> = emptyList(),
     @SerializedName("forecast_7_days") val forecast7Days: List<BestTimeForecastDayDto> = emptyList(),
     @SerializedName("explanation") val explanation: List<String> = emptyList()
 )
@@ -82,13 +89,16 @@ data class TripCostPredictionDto(
     @SerializedName("distance_km") val distanceKm: Double = 0.0,
     @SerializedName("motorcycle_cc") val motorcycleCc: Int = 350,
     @SerializedName("estimated_mileage_kmpl") val estimatedMileageKmpl: Double = 29.0,
+    @SerializedName("fuel_liters_required") val fuelLitersRequired: Double? = null,
     @SerializedName("rider_count") val riderCount: Int = 2,
     @SerializedName("estimated_days") val estimatedDays: Int = 1,
     @SerializedName("fuel_cost") val fuelCost: Double = 0.0,
     @SerializedName("toll_cost") val tollCost: Double = 0.0,
     @SerializedName("food_cost") val foodCost: Double = 0.0,
+    @SerializedName("accommodation_cost") val accommodationCost: Double = 0.0,
     @SerializedName("other_cost") val otherCost: Double = 0.0,
     @SerializedName("total_estimated_cost") val totalEstimatedCost: Double = 0.0,
+    @SerializedName("per_day_cost") val perDayCost: Double = 0.0,
     @SerializedName("cost_per_rider") val costPerRider: Double = 0.0,
     @SerializedName("model_mode") val modelMode: String = "regression_rule_fallback",
     @SerializedName("historical_expense_samples") val historicalExpenseSamples: Int = 0,
@@ -185,6 +195,88 @@ data class AutoRecommendedTeamDto(
 data class AutoTeamBuilderResponseDto(
     @SerializedName("recommended_teams") val recommendedTeams: List<AutoRecommendedTeamDto> = emptyList(),
     @SerializedName("message") val message: String = ""
+)
+
+data class RiderPreferencesDto(
+    @SerializedName("punctuality_pref") val punctualityPref: String? = null,
+    @SerializedName("speed_comfort") val speedComfort: String? = null,
+    @SerializedName("communication_pref") val communicationPref: String? = null,
+    @SerializedName("riding_styles") val ridingStyles: String? = null,
+    @SerializedName("preferred_departure_time") val preferredDepartureTime: String? = null,
+    @SerializedName("break_frequency") val breakFrequency: String? = null,
+    @SerializedName("daily_distance_km") val dailyDistanceKm: Int? = null
+)
+
+data class SafetyAdvisorResponseDto(
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("starting_location") val startingLocation: String? = null,
+    @SerializedName("concern_level") val concernLevel: String = "Moderate Concern",
+    @SerializedName("concern_reason") val concernReason: String = "",
+    @SerializedName("route_safety_summary") val routeSafetySummary: String = "",
+    @SerializedName("weather_summary") val weatherSummary: String = "",
+    @SerializedName("distance_km") val distanceKm: Double? = null,
+    @SerializedName("duration_formatted") val durationFormatted: String? = null,
+    @SerializedName("altitude_meters") val altitudeMeters: Int = 0,
+    @SerializedName("weather_warnings") val weatherWarnings: List<String> = emptyList(),
+    @SerializedName("mountain_precautions") val mountainPrecautions: List<String> = emptyList(),
+    @SerializedName("highway_recommendations") val highwayRecommendations: List<String> = emptyList(),
+    @SerializedName("protective_equipment") val protectiveEquipment: List<String> = emptyList(),
+    @SerializedName("break_intervals") val breakIntervals: String = "",
+    @SerializedName("emergency_preparation") val emergencyPreparation: List<String> = emptyList(),
+    @SerializedName("disclaimer") val disclaimer: String = ""
+)
+
+data class RouteWeatherSectionDto(
+    @SerializedName("section") val section: String = "",
+    @SerializedName("condition") val condition: String = "",
+    @SerializedName("temperature_c") val temperatureC: Double? = null,
+    @SerializedName("rain_probability_pct") val rainProbabilityPct: Int? = null,
+    @SerializedName("wind_speed_kmh") val windSpeedKmh: Double? = null
+)
+
+data class WeatherAwarePlanningResponseDto(
+    @SerializedName("starting_location") val startingLocation: String = "",
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("distance_km") val distanceKm: Double = 0.0,
+    @SerializedName("duration_formatted") val durationFormatted: String = "",
+    @SerializedName("weather_risk") val weatherRisk: String = "",
+    @SerializedName("postpone_recommended") val postponeRecommended: Boolean = false,
+    @SerializedName("departure_advice") val departureAdvice: String = "",
+    @SerializedName("route_weather_sections") val routeWeatherSections: List<RouteWeatherSectionDto> = emptyList(),
+    @SerializedName("rider_reliability") val riderReliability: String = ""
+)
+
+data class SmartRestStopSuggestionDto(
+    @SerializedName("place_name") val placeName: String = "",
+    @SerializedName("place_type") val placeType: String = "",
+    @SerializedName("latitude") val latitude: Double? = null,
+    @SerializedName("longitude") val longitude: Double? = null,
+    @SerializedName("distance_from_route") val distanceFromRoute: String = "",
+    @SerializedName("detour_km") val detourKm: Double? = null,
+    @SerializedName("estimated_arrival") val estimatedArrival: String = "",
+    @SerializedName("reason") val reason: String = ""
+)
+
+data class SynchronizedRestStopDto(
+    @SerializedName("id") val id: Int = 0,
+    @SerializedName("trip_id") val tripId: Int = 0,
+    @SerializedName("place_name") val placeName: String = "",
+    @SerializedName("place_type") val placeType: String = "",
+    @SerializedName("latitude") val latitude: Double? = null,
+    @SerializedName("longitude") val longitude: Double? = null,
+    @SerializedName("distance_from_route") val distanceFromRoute: String? = null,
+    @SerializedName("status") val status: String = "suggested",
+    @SerializedName("selected_by_name") val selectedByName: String? = null
+)
+
+data class SmartRestStopsResponseDto(
+    @SerializedName("trip_id") val tripId: Int? = null,
+    @SerializedName("starting_location") val startingLocation: String = "",
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("distance_km") val distanceKm: Double? = null,
+    @SerializedName("duration_formatted") val durationFormatted: String? = null,
+    @SerializedName("suggestions") val suggestions: List<SmartRestStopSuggestionDto> = emptyList(),
+    @SerializedName("synchronized_stops") val synchronizedStops: List<SynchronizedRestStopDto> = emptyList()
 )
 
 // 6. Trust Score, Spam Moderation & Sentiment DTOs

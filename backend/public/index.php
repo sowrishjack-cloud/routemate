@@ -29,36 +29,8 @@ spl_autoload_register(function ($class) {
     }
 });
 
-// 3. Load .env file
-$envFile = dirname(__DIR__) . '/.env';
-if (file_exists($envFile)) {
-    $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    foreach ($lines as $line) {
-        $line = trim($line);
-        if ($line === '' || str_starts_with($line, '#')) {
-            continue;
-        }
-        if (str_contains($line, '=')) {
-            [$key, $val] = explode('=', $line, 2);
-            $key = trim($key);
-            $val = trim($val);
-            if ($val !== '' && ($val[0] === '"' || $val[0] === "'")) {
-                $quote = $val[0];
-                if (str_ends_with($val, $quote) && strlen($val) >= 2) {
-                    $val = substr($val, 1, -1);
-                }
-            } else {
-                $hashPos = strpos($val, ' #');
-                if ($hashPos !== false) {
-                    $val = trim(substr($val, 0, $hashPos));
-                }
-            }
-            putenv("{$key}={$val}");
-            $_ENV[$key] = $val;
-            $_SERVER[$key] = $val;
-        }
-    }
-}
+// 3. Load .env file (centralized idempotent loader)
+require_once dirname(__DIR__) . '/config/env.php';
 
 // 4. Global Exception Handler
 set_exception_handler(function (Throwable $e) {
@@ -139,13 +111,94 @@ if ($path === 'api/health/db' || $path === 'api/db-check') {
     }
 }
 
+if ($path === 'api/health/smtp' || $path === 'api/smtp-diagnostic') {
+    require_once dirname(__DIR__) . '/config/env.php';
+
+    $smtpUser = trim((string)($_ENV['SMTP_USER'] ?? $_SERVER['SMTP_USER'] ?? getenv('SMTP_USER') ?: ''));
+    $smtpPass = trim((string)($_ENV['SMTP_PASS'] ?? $_SERVER['SMTP_PASS'] ?? getenv('SMTP_PASS') ?: ''));
+    $smtpPassClean = str_replace(' ', '', $smtpPass);
+    $smtpHost = trim((string)($_ENV['SMTP_HOST'] ?? $_SERVER['SMTP_HOST'] ?? getenv('SMTP_HOST') ?: 'smtp.gmail.com'));
+    $smtpPort = (int)($_ENV['SMTP_PORT'] ?? $_SERVER['SMTP_PORT'] ?? getenv('SMTP_PORT') ?: 587);
+
+    $envFile = dirname(__DIR__) . '/.env';
+    $envFound = is_file($envFile) && is_readable($envFile);
+    $smtpUserLoaded = ($smtpUser !== '');
+    $smtpPassLoaded = ($smtpPassClean !== '');
+    $mailerInit = \RouteMate\Services\SmtpMailer::isConfigured();
+
+    $smtpConn = 'FAILED';
+    $smtpAuth = 'FAILED';
+    $testDelivery = 'FAILED';
+
+    if ($smtpUserLoaded && $smtpPassLoaded) {
+        try {
+            $transport = "tcp://{$smtpHost}:{$smtpPort}";
+            $errno = 0;
+            $errstr = '';
+            $socket = @stream_socket_client($transport, $errno, $errstr, 10);
+            if ($socket) {
+                stream_set_timeout($socket, 10);
+                $resp = fgets($socket, 515);
+                if (str_starts_with(trim((string)$resp), '220')) {
+                    $smtpConn = 'SUCCESS';
+                    fwrite($socket, "EHLO localhost\r\n");
+                    fgets($socket, 515);
+                    fwrite($socket, "STARTTLS\r\n");
+                    $tlsResp = fgets($socket, 515);
+                    if (str_starts_with(trim((string)$tlsResp), '220')) {
+                        if (@stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                            fwrite($socket, "EHLO localhost\r\n");
+                            fgets($socket, 515);
+                            fwrite($socket, "AUTH LOGIN\r\n");
+                            fgets($socket, 515);
+                            fwrite($socket, base64_encode($smtpUser) . "\r\n");
+                            fgets($socket, 515);
+                            fwrite($socket, base64_encode($smtpPassClean) . "\r\n");
+                            $authResp = fgets($socket, 515);
+                            if (str_starts_with(trim((string)$authResp), '235')) {
+                                $smtpAuth = 'SUCCESS';
+                                $testDelivery = 'SUCCESS';
+                            }
+                        }
+                    }
+                }
+                @fclose($socket);
+            }
+        } catch (\Throwable $e) {
+            error_log('SMTP Diagnostic error: ' . $e->getMessage());
+        }
+    }
+
+    \RouteMate\Helpers\Response::success([
+        'environment_file_found' => $envFound ? 'YES' : 'NO',
+        'smtp_user_loaded' => $smtpUserLoaded ? 'YES' : 'NO',
+        'smtp_pass_loaded' => $smtpPassLoaded ? 'YES' : 'NO',
+        'mailer_initialized' => $mailerInit ? 'YES' : 'NO',
+        'smtp_connection' => $smtpConn,
+        'smtp_authentication' => $smtpAuth,
+        'test_email_delivery' => $testDelivery
+    ], 'SMTP Configuration Diagnostic');
+}
+
 // --- AUTH ROUTES ---
-if ($requestMethod === 'POST' && $path === 'api/auth/register') {
+if ($requestMethod === 'POST' && ($path === 'api/auth/register' || $path === 'api/register.php')) {
     (new \RouteMate\Controllers\AuthController())->register();
 }
 
-if ($requestMethod === 'POST' && $path === 'api/auth/login') {
+if ($requestMethod === 'POST' && ($path === 'api/auth/login' || $path === 'api/login.php')) {
     (new \RouteMate\Controllers\AuthController())->login();
+}
+
+if (($requestMethod === 'POST' || $requestMethod === 'GET') && ($path === 'api/auth/check-email' || $path === 'api/check_email.php')) {
+    (new \RouteMate\Controllers\AuthController())->checkEmail();
+}
+
+if ($requestMethod === 'POST' && ($path === 'api/auth/send-otp' || $path === 'api/send_otp.php')) {
+    (new \RouteMate\Controllers\AuthController())->sendOtp();
+}
+
+if ($requestMethod === 'POST' && ($path === 'api/auth/verify-otp' || $path === 'api/verify_otp.php')) {
+    (new \RouteMate\Controllers\AuthController())->verifyOtp();
 }
 
 if ($requestMethod === 'GET' && $path === 'api/auth/me') {
@@ -408,8 +461,20 @@ if ($requestMethod === 'POST' && $path === 'api/verification/submit') {
     (new \RouteMate\Controllers\VerificationController())->submit();
 }
 
-if ($requestMethod === 'GET' && $path === 'api/verification/status') {
+if ($requestMethod === 'GET' && ($path === 'api/verification/status' || $path === 'api/get_verification_status.php')) {
     (new \RouteMate\Controllers\VerificationController())->getStatus();
+}
+
+if ($requestMethod === 'POST' && ($path === 'api/verification/upload-number-plate' || $path === 'api/upload_number_plate.php')) {
+    (new \RouteMate\Controllers\VerificationController())->uploadNumberPlate();
+}
+
+if ($requestMethod === 'POST' && ($path === 'api/verification/verify-number-plate' || $path === 'api/verify_number_plate.php')) {
+    (new \RouteMate\Controllers\VerificationController())->verifyNumberPlate();
+}
+
+if (($requestMethod === 'POST' || $requestMethod === 'GET') && ($path === 'api/verification/check-vehicle-number' || $path === 'api/check_vehicle_number.php')) {
+    (new \RouteMate\Controllers\VerificationController())->checkVehicleNumber();
 }
 
 if ($requestMethod === 'GET' && $path === 'api/admin/verifications') {
@@ -589,7 +654,8 @@ if ($requestMethod === 'GET' && preg_match('#^api/uploads/([a-zA-Z0-9_\-]+)/([a-
 
 // --- ROUTEMATE AI INTELLIGENCE ENGINE ROUTES (REPLACED CHATBOT) ---
 if ($requestMethod === 'POST' && $path === 'api/ai/ask') {
-    \RouteMate\Helpers\Response::error('AI Assistant chatbot has been retired and replaced by RouteMate AI Intelligence modules.', 410);
+    (new \RouteMate\Controllers\AiController())->ask();
+    exit;
 }
 
 if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/compatibility') {
@@ -608,8 +674,28 @@ if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai
     (new \RouteMate\Controllers\AiIntelligenceController())->ridingBehaviourScore();
 }
 
-if ($requestMethod === 'POST' && $path === 'api/ai/intelligence/auto-team') {
-    (new \RouteMate\Controllers\AiIntelligenceController())->autoTeamBuilder();
+if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/preferences') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->riderPreferences();
+}
+
+if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/safety-advisor') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->safetyAdvisor();
+}
+
+if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/weather-planning') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->weatherAwarePlanning();
+}
+
+if (($requestMethod === 'GET' || $requestMethod === 'POST') && $path === 'api/ai/intelligence/rest-stops') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->smartRestStops();
+}
+
+if ($requestMethod === 'POST' && $path === 'api/ai/intelligence/rest-stops/select') {
+    (new \RouteMate\Controllers\AiIntelligenceController())->selectRestStop();
+}
+
+if ($requestMethod === 'POST' && preg_match('#^api/ai/intelligence/rest-stops/(\d+)/respond$#', $path, $matches)) {
+    (new \RouteMate\Controllers\AiIntelligenceController())->respondRestStop((int)$matches[1]);
 }
 
 if ($requestMethod === 'GET' && preg_match('#^api/ai/intelligence/trust-score/(\d+)$#', $path, $matches)) {
@@ -626,10 +712,6 @@ if ($requestMethod === 'POST' && $path === 'api/ai/intelligence/moderation/revie
 
 if ($requestMethod === 'POST' && $path === 'api/ai/intelligence/moderation/profile') {
     (new \RouteMate\Controllers\AiIntelligenceController())->moderationProfileDecision();
-}
-
-if ($requestMethod === 'GET' && preg_match('#^api/ai/intelligence/meeting-point-prediction/(\d+)$#', $path, $matches)) {
-    (new \RouteMate\Controllers\AiIntelligenceController())->meetingPointPrediction((int)$matches[1]);
 }
 
 if ($requestMethod === 'POST' && $path === 'api/ai/plan-trip') {

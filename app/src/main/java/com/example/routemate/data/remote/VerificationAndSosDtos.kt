@@ -18,10 +18,53 @@ data class VerificationDocumentDto(
     @SerializedName("uploaded_at") val uploadedAt: String? = null
 )
 
+data class VehicleVerificationDto(
+    @SerializedName("verification_id") val verificationId: Int? = null,
+    @SerializedName("number_plate_status") val numberPlateStatus: String = "not_uploaded",
+    @SerializedName("vehicle_number") val vehicleNumber: String? = null,
+    @SerializedName("normalized_vehicle_number") val normalizedVehicleNumber: String? = null,
+    @SerializedName("ocr_extracted_number") val ocrExtractedNumber: String? = null,
+    @SerializedName("number_plate_image") val numberPlateImage: String? = null,
+    @SerializedName("verified_at") val verifiedAt: String? = null
+)
+
+data class CheckVehicleNumberRequest(
+    @SerializedName("vehicle_number") val vehicleNumber: String
+)
+
+data class CheckVehicleNumberResponseDto(
+    @SerializedName("available") val available: Boolean = true,
+    @SerializedName("normalized_vehicle_number") val normalizedVehicleNumber: String = "",
+    @SerializedName("formatted_vehicle_number") val formattedVehicleNumber: String = ""
+)
+
+data class VerifyNumberPlateRequest(
+    @SerializedName("vehicle_number") val vehicleNumber: String,
+    @SerializedName("ocr_extracted_number") val ocrExtractedNumber: String? = null,
+    @SerializedName("document_id") val documentId: Int? = null,
+    @SerializedName("number_plate_image") val numberPlateImage: String? = null,
+    @SerializedName("manual_review") val manualReview: Boolean = false
+)
+
+data class VerifyNumberPlateResponseDto(
+    @SerializedName("verification_id") val verificationId: Int = 0,
+    @SerializedName("vehicle_number") val vehicleNumber: String = "",
+    @SerializedName("normalized_vehicle_number") val normalizedVehicleNumber: String = "",
+    @SerializedName("ocr_extracted_number") val ocrExtractedNumber: String? = null,
+    @SerializedName("number_plate_image") val numberPlateImage: String? = null,
+    @SerializedName("verification_status") val verificationStatus: String = "text_detected",
+    @SerializedName("status_label") val statusLabel: String = "Number Plate Text Detected",
+    @SerializedName("message") val message: String? = null
+)
+
 data class VerificationStatusDto(
     @SerializedName("verification_id") val verificationId: Int? = null,
     @SerializedName("is_verified") val isVerified: Boolean = false,
     @SerializedName("is_admin") val isAdmin: Boolean = false,
+    @SerializedName("email_verified") val emailVerified: Boolean = false,
+    @SerializedName("email_verification_status") val emailVerificationStatus: String = "not_verified",
+    @SerializedName("number_plate_status") val numberPlateStatus: String = "not_uploaded",
+    @SerializedName("vehicle_verification") val vehicleVerification: VehicleVerificationDto? = null,
     @SerializedName("full_name") val fullName: String? = null,
     @SerializedName("verification_status") val verificationStatus: String = "unverified", // "unverified", "pending", "approved", "rejected"
     @SerializedName("document_type") val documentType: String? = null,

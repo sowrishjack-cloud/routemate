@@ -597,6 +597,30 @@ fun ProfileScreen(
             val verStatus = verificationState.status.verificationStatus.lowercase()
             val isVerified = verificationState.status.isVerified || verStatus == "approved"
 
+            // Gmail verification status summary
+            val emailVerStatus = verificationState.status.emailVerificationStatus.lowercase()
+            val emailLabel = when {
+                verificationState.status.emailVerified || emailVerStatus == "verified" -> "Verified"
+                emailVerStatus == "pending" -> "Pending"
+                else -> "Not Verified"
+            }
+            val emailColor = if (emailLabel == "Verified") AccentGreen else Color(0xFFE65100)
+
+            Surface(
+                color = if (isDark) DarkSurfaceVariant else IceBlue,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Gmail Status", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DeepNavy)
+                    Text(emailLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = emailColor)
+                }
+            }
+
             when {
                 isVerified -> {
                     Surface(

@@ -17,6 +17,15 @@ interface ApiService {
     @POST("auth/register")
     suspend fun register(@Body request: RegisterRequest): ApiResponse<AuthData>
 
+    @POST("auth/check-email")
+    suspend fun checkEmail(@Body request: CheckEmailRequest): ApiResponse<CheckEmailResponseDto>
+
+    @POST("auth/send-otp")
+    suspend fun sendOtp(@Body request: SendOtpRequest): ApiResponse<SendOtpResponseDto>
+
+    @POST("auth/verify-otp")
+    suspend fun verifyOtp(@Body request: VerifyOtpRequest): ApiResponse<AuthData>
+
     @GET("auth/me")
     suspend fun getCurrentUser(): ApiResponse<UserDto>
 
@@ -186,6 +195,12 @@ interface ApiService {
     @GET("verification/status")
     suspend fun getVerificationStatus(): ApiResponse<VerificationStatusDto>
 
+    @POST("verification/check-vehicle-number")
+    suspend fun checkVehicleNumber(@Body request: CheckVehicleNumberRequest): ApiResponse<CheckVehicleNumberResponseDto>
+
+    @POST("verification/verify-number-plate")
+    suspend fun verifyNumberPlate(@Body request: VerifyNumberPlateRequest): ApiResponse<VerifyNumberPlateResponseDto>
+
     @GET("admin/verifications")
     suspend fun getAdminVerifications(
         @Query("status") status: String = "pending"
@@ -321,8 +336,45 @@ interface ApiService {
 
     @GET("ai/intelligence/best-time")
     suspend fun getBestTimeToRide(
-        @Query("destination") destination: String
+        @Query("destination") destination: String,
+        @Query("starting_location") startingLocation: String? = null,
+        @Query("travel_date") travelDate: String? = null,
+        @Query("departure_time") departureTime: String? = null
     ): ApiResponse<BestTimePredictionDto>
+
+    @GET("ai/intelligence/preferences")
+    suspend fun getRiderPreferences(): ApiResponse<RiderPreferencesDto>
+
+    @POST("ai/intelligence/preferences")
+    suspend fun saveRiderPreferences(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<RiderPreferencesDto>
+
+    @POST("ai/intelligence/safety-advisor")
+    suspend fun getSafetyAdvisor(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<SafetyAdvisorResponseDto>
+
+    @POST("ai/intelligence/weather-planning")
+    suspend fun getWeatherAwarePlanning(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<WeatherAwarePlanningResponseDto>
+
+    @POST("ai/intelligence/rest-stops")
+    suspend fun getSmartRestStops(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<SmartRestStopsResponseDto>
+
+    @POST("ai/intelligence/rest-stops/select")
+    suspend fun selectRestStop(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<Map<String, Any>>
+
+    @POST("ai/intelligence/rest-stops/{stopId}/respond")
+    suspend fun respondRestStop(
+        @Path("stopId") stopId: Int,
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<Map<String, Any>>
 
     @POST("ai/intelligence/cost-prediction")
     suspend fun predictTripCost(
@@ -333,11 +385,6 @@ interface ApiService {
     suspend fun getRidingBehaviourScore(
         @Query("trip_id") tripId: Int? = null
     ): ApiResponse<RidingBehaviourScoreDto>
-
-    @POST("ai/intelligence/auto-team")
-    suspend fun getAutoTeamRecommendations(
-        @Body request: Map<String, @JvmSuppressWildcards Any>
-    ): ApiResponse<AutoTeamBuilderResponseDto>
 
     @GET("ai/intelligence/trust-score/{userId}")
     suspend fun getRiderTrustScore(
@@ -356,11 +403,6 @@ interface ApiService {
     suspend fun submitModerationProfileDecision(
         @Body request: Map<String, @JvmSuppressWildcards Any>
     ): ApiResponse<Map<String, Any>>
-
-    @GET("ai/intelligence/meeting-point-prediction/{tripId}")
-    suspend fun getMeetingPointPrediction(
-        @Path("tripId") tripId: Int
-    ): ApiResponse<MeetingPointPredictionResponseDto>
 
     @POST("ai/plan-trip")
     suspend fun planAiTrip(@Body request: TripPlanRequest): ApiResponse<GeneratedTripPlanDto>

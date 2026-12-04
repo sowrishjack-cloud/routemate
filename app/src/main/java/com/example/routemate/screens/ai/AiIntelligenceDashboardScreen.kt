@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -250,21 +250,21 @@ private fun MetricMiniTile(label: String, value: String, modifier: Modifier = Mo
 }
 
 private fun moduleIcon(m: AiIntelligenceModule): ImageVector = when (m) {
-    AiIntelligenceModule.RIDER_MATCHING -> Icons.Default.Hub
-    AiIntelligenceModule.BEST_TIME_TO_RIDE -> Icons.Default.WbSunny
     AiIntelligenceModule.TRIP_COST_PREDICTOR -> Icons.Default.CurrencyRupee
     AiIntelligenceModule.RIDING_BEHAVIOUR -> Icons.Default.Speed
-    AiIntelligenceModule.AUTO_TEAM_BUILDER -> Icons.Default.Groups
-    AiIntelligenceModule.TRUST_AND_SAFETY -> Icons.Default.VerifiedUser
-    AiIntelligenceModule.MEETING_POINT_ETA -> Icons.Default.Schedule
+    AiIntelligenceModule.RIDER_MATCHING -> Icons.Default.Hub
+    AiIntelligenceModule.RIDER_SAFETY_ADVISOR -> Icons.Default.VerifiedUser
+    AiIntelligenceModule.BEST_TIME_TO_RIDE -> Icons.Default.WbSunny
+    AiIntelligenceModule.WEATHER_AWARE_PLANNING -> Icons.Default.CloudQueue
+    AiIntelligenceModule.SMART_REST_STOPS -> Icons.Default.LocalCafe
 }
 
 private fun moduleColor(m: AiIntelligenceModule): Color = when (m) {
-    AiIntelligenceModule.RIDER_MATCHING -> Color(0xFF1764C0)
-    AiIntelligenceModule.BEST_TIME_TO_RIDE -> Color(0xFF0284C7)
     AiIntelligenceModule.TRIP_COST_PREDICTOR -> Color(0xFF168568)
     AiIntelligenceModule.RIDING_BEHAVIOUR -> Color(0xFF7C3AED)
-    AiIntelligenceModule.AUTO_TEAM_BUILDER -> Color(0xFF2563EB)
-    AiIntelligenceModule.TRUST_AND_SAFETY -> Color(0xFFD97706)
-    AiIntelligenceModule.MEETING_POINT_ETA -> Color(0xFF0D9488)
+    AiIntelligenceModule.RIDER_MATCHING -> Color(0xFF1764C0)
+    AiIntelligenceModule.RIDER_SAFETY_ADVISOR -> Color(0xFFE65100)
+    AiIntelligenceModule.BEST_TIME_TO_RIDE -> Color(0xFF0284C7)
+    AiIntelligenceModule.WEATHER_AWARE_PLANNING -> Color(0xFF2563EB)
+    AiIntelligenceModule.SMART_REST_STOPS -> Color(0xFF0D9488)
 }

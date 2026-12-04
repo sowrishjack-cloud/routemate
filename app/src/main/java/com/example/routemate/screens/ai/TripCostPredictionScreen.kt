@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,21 +22,22 @@ fun TripCostPredictionScreen(
     viewModel: AiIntelligenceViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
-    var distanceStr by remember { mutableStateOf("350") }
-    var ccStr by remember { mutableStateOf("350") }
-    var ridersStr by remember { mutableStateOf("2") }
-    var teamIdStr by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        viewModel.predictTripCost(350.0, 350, 2, null)
-    }
+    var startingLocation by remember { mutableStateOf("") }
+    var destination by remember { mutableStateOf("") }
+    var travelDaysStr by remember { mutableStateOf("") }
+    var mileageStr by remember { mutableStateOf("") }
+    var fuelPriceStr by remember { mutableStateOf("") }
+    var stayBudgetStr by remember { mutableStateOf("") }
+    var foodBudgetStr by remember { mutableStateOf("") }
+    var otherExpensesStr by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         containerColor = AiPalette.PageBg,
         topBar = {
             AiModuleTopBar(
-                title = "Trip Cost & Expense AI",
-                subtitle = "Fuel, Toll, Food Prediction & Anomaly Check",
+                title = "Trip Cost Calculator",
+                subtitle = "Route-based fuel, stay, food & per-day estimate",
                 onBack = onBack
             )
         }
@@ -48,61 +47,135 @@ fun TripCostPredictionScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { AiFeedbackBanner(state.errorMessage, state.actionSuccess) { viewModel.clearFeedback() } }
+            item { AiFeedbackBanner(localError ?: state.errorMessage, state.actionSuccess) { localError = null; viewModel.clearFeedback() } }
 
             item {
                 AiSectionCard {
-                    Text("Trip Parameters", fontWeight = FontWeight.Bold, color = AiPalette.DeepNavy)
+                    Text("Trip & Budget Details", fontWeight = FontWeight.Bold, color = AiPalette.DeepNavy)
+
+                    Text("Starting Location", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AiPalette.DeepNavy)
+                    OutlinedTextField(
+                        value = startingLocation,
+                        onValueChange = { startingLocation = it },
+                        placeholder = { Text("Enter starting city") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Destination", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AiPalette.DeepNavy)
+                    OutlinedTextField(
+                        value = destination,
+                        onValueChange = { destination = it },
+                        placeholder = { Text("Enter destination") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = distanceStr,
-                            onValueChange = { distanceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                            label = { Text("Distance (km)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = ccStr,
-                            onValueChange = { ccStr = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Bike CC") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Travel Days", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AiPalette.DeepNavy)
+                            OutlinedTextField(
+                                value = travelDaysStr,
+                                onValueChange = { travelDaysStr = it.filter { ch -> ch.isDigit() } },
+                                placeholder = { Text("Enter number of days") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Mileage (km/l)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AiPalette.DeepNavy)
+                            OutlinedTextField(
+                                value = mileageStr,
+                                onValueChange = { mileageStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                placeholder = { Text("e.g. 32") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = ridersStr,
-                            onValueChange = { ridersStr = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Riders") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = teamIdStr,
-                            onValueChange = { teamIdStr = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Team ID (optional)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Fuel Price (₹/L)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AiPalette.DeepNavy)
+                            OutlinedTextField(
+                                value = fuelPriceStr,
+                                onValueChange = { fuelPriceStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                placeholder = { Text("e.g. 103") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Accommodation Budget (₹)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AiPalette.DeepNavy)
+                            OutlinedTextField(
+                                value = stayBudgetStr,
+                                onValueChange = { stayBudgetStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                placeholder = { Text("Total stay ₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Food Budget (₹)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AiPalette.DeepNavy)
+                            OutlinedTextField(
+                                value = foodBudgetStr,
+                                onValueChange = { foodBudgetStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                placeholder = { Text("Total food ₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Other Expenses (₹)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AiPalette.DeepNavy)
+                            OutlinedTextField(
+                                value = otherExpensesStr,
+                                onValueChange = { otherExpensesStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                placeholder = { Text("Tolls / Misc ₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
                     Button(
                         onClick = {
+                            val days = travelDaysStr.toIntOrNull()
+                            val mileage = mileageStr.toDoubleOrNull()
+                            val fuelPrice = fuelPriceStr.toDoubleOrNull()
+                            if (startingLocation.isBlank() || destination.isBlank() || days == null || mileage == null || fuelPrice == null) {
+                                localError = "Please enter starting location, destination, travel days, mileage, and fuel price."
+                                return@Button
+                            }
+                            localError = null
                             viewModel.predictTripCost(
-                                distanceKm = distanceStr.toDoubleOrNull() ?: 250.0,
-                                cc = ccStr.toIntOrNull() ?: 350,
-                                riders = ridersStr.toIntOrNull() ?: 2,
-                                teamId = teamIdStr.toIntOrNull()
+                                distanceKm = 0.0,
+                                cc = 350,
+                                riders = 1,
+                                teamId = null,
+                                fuelPrice = fuelPrice,
+                                startingLocation = startingLocation,
+                                destination = destination,
+                                travelDays = days,
+                                mileageKmpl = mileage,
+                                accommodationBudget = stayBudgetStr.toDoubleOrNull() ?: 0.0,
+                                foodBudget = foodBudgetStr.toDoubleOrNull() ?: 0.0,
+                                otherExpenses = otherExpensesStr.toDoubleOrNull() ?: 0.0
                             )
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AiPalette.Emerald),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Predict Trip Budget & Check Anomalies", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Calculate Trip Cost", color = Color.White, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -114,53 +187,34 @@ fun TripCostPredictionScreen(
             state.costPredictionData?.let { cost ->
                 item {
                     AiSectionCard {
-                        val isReg = cost.modelMode == "linear_regression_calibrated"
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "Estimated Group Total",
+                                "Total Estimated Trip Cost",
                                 fontWeight = FontWeight.Bold,
                                 color = AiPalette.DeepNavy,
                                 modifier = Modifier.weight(1f)
                             )
                             AiPillBadge(
-                                if (isReg) "Regression (${cost.historicalExpenseSamples})" else "Rule Baseline (${cost.historicalExpenseSamples})",
-                                if (isReg) AiPalette.Emerald.copy(alpha = 0.14f) else AiPalette.Amber.copy(alpha = 0.14f),
-                                if (isReg) AiPalette.Emerald else AiPalette.Amber
+                                "${cost.distanceKm.toInt()} km route",
+                                AiPalette.Emerald.copy(alpha = 0.14f),
+                                AiPalette.Emerald
                             )
                         }
                         Text("₹${cost.totalEstimatedCost.toInt()}", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = AiPalette.OceanBlue)
-                        Text("₹${cost.costPerRider.toInt()} per rider • ~${cost.estimatedDays} day(s) • Est. mileage ${cost.estimatedMileageKmpl} km/L", color = AiPalette.MutedText, fontSize = 12.sp)
+                        Text(
+                            "₹${cost.perDayCost.toInt()} per day • ${cost.estimatedDays} day(s) • Fuel needed: ${cost.fuelLitersRequired ?: 0.0} L",
+                            color = AiPalette.MutedText,
+                            fontSize = 12.sp
+                        )
                         HorizontalDivider()
-                        CostLineRow("Fuel Estimate", cost.fuelCost)
-                        CostLineRow("Highway Tolls & Permits", cost.tollCost)
-                        CostLineRow("Food & Hydration", cost.foodCost)
-                        CostLineRow("Stay & Misc", cost.otherCost)
-                    }
-                }
-
-                if (cost.anomalies.isNotEmpty()) {
-                    item {
-                        AiSectionCard {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.WarningAmber, contentDescription = null, tint = AiPalette.Amber)
-                                Text("Flagged Expense Anomalies (${cost.anomalies.size})", fontWeight = FontWeight.Bold, color = AiPalette.Amber)
-                            }
-                            cost.anomalies.forEach { a ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = AiPalette.Amber.copy(alpha = 0.10f)
-                                ) {
-                                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                                        Text("${a.title} (${a.category}) • ₹${a.amount.toInt()}", fontWeight = FontWeight.Bold, color = AiPalette.DeepNavy, fontSize = 13.sp)
-                                        Text(a.explanation, color = AiPalette.MutedText, fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                        }
+                        CostLineRow("Fuel Cost", cost.fuelCost)
+                        CostLineRow("Food Cost", cost.foodCost)
+                        CostLineRow("Accommodation Cost", cost.accommodationCost)
+                        CostLineRow("Other Expenses", cost.otherCost)
                     }
                 }
             }

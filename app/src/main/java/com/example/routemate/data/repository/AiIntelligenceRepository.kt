@@ -44,9 +44,19 @@ class AiIntelligenceRepository {
         }
     }
 
-    suspend fun getBestTimeToRide(destination: String): Result<BestTimePredictionDto> {
+    suspend fun getBestTimeToRide(
+        destination: String,
+        startingLocation: String? = null,
+        travelDate: String? = null,
+        departureTime: String? = null
+    ): Result<BestTimePredictionDto> {
         return try {
-            val res = RetrofitClient.getApiService().getBestTimeToRide(destination)
+            val res = RetrofitClient.getApiService().getBestTimeToRide(
+                destination = destination,
+                startingLocation = startingLocation?.takeIf { it.isNotBlank() },
+                travelDate = travelDate?.takeIf { it.isNotBlank() },
+                departureTime = departureTime?.takeIf { it.isNotBlank() }
+            )
             if (res.isSuccess && res.data != null) {
                 NetworkStateHolder.markOnline()
                 Result.success(res.data)
@@ -63,7 +73,14 @@ class AiIntelligenceRepository {
         motorcycleCc: Int,
         riderCount: Int,
         teamId: Int? = null,
-        fuelPrice: Double = 103.0
+        fuelPrice: Double = 103.0,
+        startingLocation: String? = null,
+        destination: String? = null,
+        travelDays: Int? = null,
+        mileageKmpl: Double? = null,
+        accommodationBudget: Double? = null,
+        foodBudget: Double? = null,
+        otherExpenses: Double? = null
     ): Result<TripCostPredictionDto> {
         return try {
             val body = mutableMapOf<String, Any>(
@@ -73,6 +90,13 @@ class AiIntelligenceRepository {
                 "fuel_price" to fuelPrice
             )
             teamId?.let { body["team_id"] = it }
+            startingLocation?.takeIf { it.isNotBlank() }?.let { body["starting_location"] = it }
+            destination?.takeIf { it.isNotBlank() }?.let { body["destination"] = it }
+            travelDays?.let { body["travel_days"] = it }
+            mileageKmpl?.let { body["mileage_kmpl"] = it }
+            accommodationBudget?.let { body["accommodation_budget"] = it }
+            foodBudget?.let { body["food_budget"] = it }
+            otherExpenses?.let { body["other_expenses"] = it }
             val res = RetrofitClient.getApiService().predictTripCost(body)
             if (res.isSuccess && res.data != null) {
                 NetworkStateHolder.markOnline()
@@ -82,6 +106,123 @@ class AiIntelligenceRepository {
             }
         } catch (e: Exception) {
             Result.failure(parseHttpError(e, "Network error predicting trip cost"))
+        }
+    }
+
+    suspend fun getRiderPreferences(): Result<RiderPreferencesDto> {
+        return try {
+            val res = RetrofitClient.getApiService().getRiderPreferences()
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Failed to load preferences"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Network error loading preferences"))
+        }
+    }
+
+    suspend fun saveRiderPreferences(prefs: Map<String, Any>): Result<RiderPreferencesDto> {
+        return try {
+            val res = RetrofitClient.getApiService().saveRiderPreferences(prefs)
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Failed to save preferences"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Network error saving preferences"))
+        }
+    }
+
+    suspend fun getSafetyAdvisor(
+        startingLocation: String,
+        destination: String,
+        travelDate: String? = null
+    ): Result<SafetyAdvisorResponseDto> {
+        return try {
+            val body = mutableMapOf<String, Any>("destination" to destination)
+            if (startingLocation.isNotBlank()) body["starting_location"] = startingLocation
+            travelDate?.takeIf { it.isNotBlank() }?.let { body["travel_date"] = it }
+            val res = RetrofitClient.getApiService().getSafetyAdvisor(body)
+            if (res.isSuccess && res.data != null) {
+                NetworkStateHolder.markOnline()
+                Result.success(res.data)
+            } else {
+                Result.failure(Exception(res.message ?: "Failed to load safety advice"))
+            }
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Network error loading safety advice"))
+        }
+    }
+
+    suspend fun getWeatherAwarePlanning(
+        startingLocation: String,
+        destination: String,
+        travelDate: String? = null
+    ): Result<WeatherAwarePlanningResponseDto> {
+        return try {
+            val body = mutableMapOf<String, Any>(
+                "starting_location" to startingLocation,
+                "destination" to destination
+            )
+            travelDate?.takeIf { it.isNotBlank() }?.let { body["travel_date"] = it }
+            val res = RetrofitClient.getApiService().getWeatherAwarePlanning(body)
+            if (res.isSuccess && res.data != null) {
+                NetworkStateHolder.markOnline()
+                Result.success(res.data)
+            } else {
+                Result.failure(Exception(res.message ?: "Failed to compute weather-aware plan"))
+            }
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Network error computing weather-aware plan"))
+        }
+    }
+
+    suspend fun getSmartRestStops(
+        tripId: Int?,
+        startingLocation: String,
+        destination: String
+    ): Result<SmartRestStopsResponseDto> {
+        return try {
+            val body = mutableMapOf<String, Any>()
+            tripId?.let { body["trip_id"] = it }
+            if (startingLocation.isNotBlank()) body["starting_location"] = startingLocation
+            if (destination.isNotBlank()) body["destination"] = destination
+            val res = RetrofitClient.getApiService().getSmartRestStops(body)
+            if (res.isSuccess && res.data != null) {
+                NetworkStateHolder.markOnline()
+                Result.success(res.data)
+            } else {
+                Result.failure(Exception(res.message ?: "Failed to load smart rest stops"))
+            }
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Network error loading smart rest stops"))
+        }
+    }
+
+    suspend fun selectRestStop(tripId: Int, stop: SmartRestStopSuggestionDto): Result<Unit> {
+        return try {
+            val body = mutableMapOf<String, Any>(
+                "trip_id" to tripId,
+                "place_name" to stop.placeName,
+                "place_type" to stop.placeType,
+                "distance_from_route" to stop.distanceFromRoute,
+                "estimated_arrival" to stop.estimatedArrival,
+                "reason" to stop.reason
+            )
+            stop.latitude?.let { body["latitude"] = it }
+            stop.longitude?.let { body["longitude"] = it }
+            stop.detourKm?.let { body["detour_km"] = it }
+            val res = RetrofitClient.getApiService().selectRestStop(body)
+            if (res.isSuccess) Result.success(Unit)
+            else Result.failure(Exception(res.message ?: "Failed to select rest stop"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Network error selecting rest stop"))
+        }
+    }
+
+    suspend fun respondRestStop(stopId: Int, decision: String): Result<Unit> {
+        return try {
+            val res = RetrofitClient.getApiService().respondRestStop(stopId, mapOf("decision" to decision))
+            if (res.isSuccess) Result.success(Unit)
+            else Result.failure(Exception(res.message ?: "Failed to respond to rest stop"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Network error responding to rest stop"))
         }
     }
 
@@ -96,37 +237,6 @@ class AiIntelligenceRepository {
             }
         } catch (e: Exception) {
             Result.failure(parseHttpError(e, "Network error analyzing riding behaviour"))
-        }
-    }
-
-    suspend fun getAutoTeamRecommendations(
-        destination: String,
-        startingCity: String,
-        dates: String,
-        budget: Int,
-        ridingStyle: String = "",
-        experienceLevel: String = "Intermediate",
-        maxRiders: Int = 5
-    ): Result<AutoTeamBuilderResponseDto> {
-        return try {
-            val body = mapOf<String, Any>(
-                "destination" to destination,
-                "starting_city" to startingCity,
-                "dates" to dates,
-                "budget" to budget,
-                "riding_style" to ridingStyle,
-                "experience_level" to experienceLevel,
-                "max_riders" to maxRiders
-            )
-            val res = RetrofitClient.getApiService().getAutoTeamRecommendations(body)
-            if (res.isSuccess && res.data != null) {
-                NetworkStateHolder.markOnline()
-                Result.success(res.data)
-            } else {
-                Result.failure(Exception(res.message ?: "Failed to build team recommendations"))
-            }
-        } catch (e: Exception) {
-            Result.failure(parseHttpError(e, "Network error building team recommendations"))
         }
     }
 
@@ -180,16 +290,4 @@ class AiIntelligenceRepository {
         }
     }
 
-    suspend fun getMeetingPointPrediction(tripId: Int): Result<MeetingPointPredictionResponseDto> {
-        return try {
-            val res = RetrofitClient.getApiService().getMeetingPointPrediction(tripId)
-            if (res.isSuccess && res.data != null) {
-                Result.success(res.data)
-            } else {
-                Result.failure(Exception(res.message ?: "Failed to load meeting point predictions"))
-            }
-        } catch (e: Exception) {
-            Result.failure(parseHttpError(e, "Failed to load meeting point predictions"))
-        }
-    }
 }

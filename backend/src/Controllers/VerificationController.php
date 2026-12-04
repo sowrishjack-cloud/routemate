@@ -107,10 +107,10 @@ class VerificationController {
             }
         }
 
-        $allowedMap = ($slot === 'selfie') ? self::ALLOWED_IMAGE_MIMES : self::ALLOWED_DOC_MIMES;
+        $allowedMap = ($slot === 'selfie' || $slot === 'number_plate') ? self::ALLOWED_IMAGE_MIMES : self::ALLOWED_DOC_MIMES;
         if (!isset($allowedMap[$mime])) {
-            $msg = ($slot === 'selfie')
-                ? 'Selfie must be a valid JPG, PNG, or WEBP photo.'
+            $msg = ($slot === 'selfie' || $slot === 'number_plate')
+                ? 'Photo must be a valid JPG, PNG, or WEBP image.'
                 : 'Unsupported format (' . ($mime ?: 'unknown') . '). Only PDF, JPG, PNG, and WEBP files are accepted.';
             Response::error($msg, 422);
         }
@@ -144,6 +144,7 @@ class VerificationController {
             'driving_licence' => 'dl',
             'motorcycle_rc'   => 'rc',
             'selfie'          => 'selfie',
+            'number_plate'    => 'plate',
         ];
         $prefix = $prefixMap[$slot] ?? 'doc';
         $randHex = bin2hex(random_bytes(8));
@@ -227,6 +228,7 @@ class VerificationController {
             'driving_licence', 'driving_license', 'id_document', 'id', 'dl' => 'driving_licence',
             'motorcycle_rc', 'vehicle_rc', 'rc' => 'motorcycle_rc',
             'selfie', 'selfie_photo', 'identity_photo' => 'selfie',
+            'number_plate', 'numberplate', 'plate', 'vehicle_plate' => 'number_plate',
             default => '',
         };
     }
@@ -588,11 +590,42 @@ class VerificationController {
             $docs = array_values($bySlot);
         }
 
+        $emailStmt = $db->prepare('SELECT email_verified, account_status FROM users WHERE id = :uid LIMIT 1');
+        $emailStmt->execute(['uid' => $userId]);
+        $emailRow = $emailStmt->fetch(PDO::FETCH_ASSOC);
+        $isEmailVerified = (int)($emailRow['email_verified'] ?? 0) === 1;
+        $emailStatus = $isEmailVerified
+            ? 'verified'
+            : ((($emailRow['account_status'] ?? '') === 'pending_verification') ? 'pending' : 'not_verified');
+
+        $vvStmt = $db->prepare('
+            SELECT verification_id, vehicle_number, normalized_vehicle_number, number_plate_image, ocr_extracted_number, verification_status, verified_at, updated_at
+            FROM vehicle_verifications
+            WHERE user_id = :uid
+            LIMIT 1
+        ');
+        $vvStmt->execute(['uid' => $userId]);
+        $vvRow = $vvStmt->fetch(PDO::FETCH_ASSOC);
+
+        $vehicleVerification = [
+            'verification_id' => $vvRow ? (int)$vvRow['verification_id'] : null,
+            'number_plate_status' => $vvRow ? (string)$vvRow['verification_status'] : 'not_uploaded',
+            'vehicle_number' => $vvRow ? (string)$vvRow['vehicle_number'] : null,
+            'normalized_vehicle_number' => $vvRow ? (string)$vvRow['normalized_vehicle_number'] : null,
+            'ocr_extracted_number' => $vvRow['ocr_extracted_number'] ?? null,
+            'number_plate_image' => $vvRow ? (string)$vvRow['number_plate_image'] : null,
+            'verified_at' => $vvRow['verified_at'] ?? null,
+        ];
+
         if (!$record) {
             Response::success([
                 'verification_id' => null,
                 'is_verified' => (bool)($user['is_verified'] ?? false),
                 'is_admin' => $isAdmin,
+                'email_verified' => $isEmailVerified,
+                'email_verification_status' => $emailStatus,
+                'number_plate_status' => $vehicleVerification['number_plate_status'],
+                'vehicle_verification' => $vehicleVerification,
                 'full_name' => (string)($user['full_name'] ?? ''),
                 'verification_status' => 'unverified',
                 'document_type' => null,
@@ -616,6 +649,10 @@ class VerificationController {
             'verification_id' => (int)$record['id'],
             'is_verified' => $record['verification_status'] === 'approved',
             'is_admin' => $isAdmin,
+            'email_verified' => $isEmailVerified,
+            'email_verification_status' => $emailStatus,
+            'number_plate_status' => $vehicleVerification['number_plate_status'],
+            'vehicle_verification' => $vehicleVerification,
             'full_name' => (string)$record['full_name'],
             'verification_status' => $record['verification_status'],
             'document_type' => $record['document_type'],
@@ -833,6 +870,241 @@ class VerificationController {
                 $db->rollBack();
             }
             Response::error('Failed to reject verification: ' . $e->getMessage(), 500);
+        }
+    }
+
+    private function normalizeVehicleNumber(string $raw): string {
+        return strtoupper((string)preg_replace('/[^A-Z0-9]/i', '', trim($raw)));
+    }
+
+    private function isValidIndianVehicleNumber(string $normalized): bool {
+        // Standard Indian plate: AA00AA0000 or AA00A0000 or AA000000 (e.g. TN01AB1234, KA03MN5678, DL01C1234)
+        // Also supports Bharat Series: 22BH1234AA
+        return preg_match('/^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{4}$/', $normalized) === 1
+            || preg_match('/^[0-9]{2}BH[0-9]{4}[A-Z]{1,2}$/', $normalized) === 1;
+    }
+
+    private function formatIndianVehicleNumber(string $normalized): string {
+        if (preg_match('/^([A-Z]{2})([0-9]{2})([A-Z]{1,3})([0-9]{4})$/', $normalized, $m)) {
+            return "{$m[1]} {$m[2]} {$m[3]} {$m[4]}";
+        }
+        return $normalized;
+    }
+
+    private function findDuplicateVehicleOwner(PDO $db, string $normalized, int $excludeUserId): ?int {
+        $stmt = $db->prepare('
+            SELECT user_id FROM vehicle_verifications
+            WHERE normalized_vehicle_number = :norm AND user_id != :uid AND verification_status != "rejected"
+            LIMIT 1
+        ');
+        $stmt->execute(['norm' => $normalized, 'uid' => $excludeUserId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row) {
+            return (int)$row['user_id'];
+        }
+
+        // Also check rider_profiles.motorcycle_registration_number across other active users
+        $rpStmt = $db->prepare('
+            SELECT user_id, motorcycle_registration_number
+            FROM rider_profiles
+            WHERE user_id != :uid AND motorcycle_registration_number IS NOT NULL AND motorcycle_registration_number != ""
+        ');
+        $rpStmt->execute(['uid' => $excludeUserId]);
+        foreach ($rpStmt->fetchAll(PDO::FETCH_ASSOC) as $rp) {
+            if ($this->normalizeVehicleNumber((string)$rp['motorcycle_registration_number']) === $normalized) {
+                return (int)$rp['user_id'];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * POST /api/verification/check-vehicle-number (or /api/check_vehicle_number.php)
+     */
+    public function checkVehicleNumber(): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $raw = (string)($input['vehicle_number'] ?? $_GET['vehicle_number'] ?? '');
+        $normalized = $this->normalizeVehicleNumber($raw);
+
+        if (!$this->isValidIndianVehicleNumber($normalized)) {
+            Response::error('Invalid Indian vehicle registration format (e.g. TN 01 AB 1234, KA 03 MN 5678).', 422);
+        }
+
+        $db = Database::getConnection();
+        $dupOwner = $this->findDuplicateVehicleOwner($db, $normalized, $userId);
+        if ($dupOwner !== null) {
+            Response::error('This vehicle number is already linked to another RouteMate account.', 409, [
+                'available' => false,
+                'normalized_vehicle_number' => $normalized
+            ]);
+        }
+
+        Response::success([
+            'available' => true,
+            'normalized_vehicle_number' => $normalized,
+            'formatted_vehicle_number' => $this->formatIndianVehicleNumber($normalized)
+        ], 'Vehicle registration number is available');
+    }
+
+    /**
+     * POST /api/verification/upload-number-plate (or /api/upload_number_plate.php)
+     */
+    public function uploadNumberPlate(): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+
+        $file = $_FILES['number_plate'] ?? $_FILES['file'] ?? $_FILES['image'] ?? $_FILES['document'] ?? null;
+        if (!$file || !is_array($file)) {
+            Response::error('Please attach a clear photograph of your motorcycle number plate.', 422);
+        }
+
+        $db = Database::getConnection();
+        $this->ensureDocumentsTable($db);
+
+        try {
+            $doc = $this->saveDocumentRecord($db, $userId, 'number_plate', 'Motorcycle Number Plate', $file);
+            $ocrHint = trim((string)($_POST['ocr_extracted_number'] ?? ''));
+
+            Response::success([
+                'document' => $doc,
+                'document_id' => $doc['id'],
+                'file_url' => $doc['file_url'],
+                'ocr_extracted_number' => $ocrHint !== '' ? $this->normalizeVehicleNumber($ocrHint) : null
+            ], 'Number plate photo uploaded successfully', 201);
+        } catch (\Throwable $e) {
+            Response::serverError('Failed to upload number plate photo', $e, 500);
+        }
+    }
+
+    /**
+     * POST /api/verification/verify-number-plate (or /api/verify_number_plate.php)
+     */
+    public function verifyNumberPlate(): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $rawVehicle = (string)($input['vehicle_number'] ?? '');
+
+        $normalized = $this->normalizeVehicleNumber($rawVehicle);
+        if (!$this->isValidIndianVehicleNumber($normalized)) {
+            Response::error('Please enter a valid Indian motorcycle registration number (e.g. TN 12 AQ 5406 or KA 03 MN 5678).', 422);
+        }
+        $formattedVehicle = $this->formatIndianVehicleNumber($normalized);
+
+        $db = Database::getConnection();
+
+        try {
+            $db->beginTransaction();
+
+            $dupOwner = $this->findDuplicateVehicleOwner($db, $normalized, $userId);
+            if ($dupOwner !== null) {
+                $db->rollBack();
+                Response::error('This vehicle registration number is already registered to another account.', 409);
+            }
+
+            $existingStmt = $db->prepare('SELECT verification_id FROM vehicle_verifications WHERE user_id = :uid LIMIT 1 FOR UPDATE');
+            $existingStmt->execute(['uid' => $userId]);
+            $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($existing) {
+                $upd = $db->prepare("
+                    UPDATE vehicle_verifications
+                    SET vehicle_number = :vnum,
+                        normalized_vehicle_number = :norm,
+                        verification_status = 'verified',
+                        verified_at = NOW()
+                    WHERE user_id = :uid
+                ");
+                $upd->execute([
+                    'vnum' => $formattedVehicle,
+                    'norm' => $normalized,
+                    'uid' => $userId
+                ]);
+                $verifId = (int)$existing['verification_id'];
+            } else {
+                $ins = $db->prepare("
+                    INSERT INTO vehicle_verifications
+                        (user_id, vehicle_number, normalized_vehicle_number, verification_status, verified_at)
+                    VALUES
+                        (:uid, :vnum, :norm, 'verified', NOW())
+                ");
+                $ins->execute([
+                    'uid' => $userId,
+                    'vnum' => $formattedVehicle,
+                    'norm' => $normalized
+                ]);
+                $verifId = (int)$db->lastInsertId();
+            }
+
+            // Sync with rider_profiles
+            try {
+                $rpStmt = $db->prepare('UPDATE rider_profiles SET motorcycle_registration_number = :vnum WHERE user_id = :uid');
+                $rpStmt->execute(['vnum' => $formattedVehicle, 'uid' => $userId]);
+            } catch (\Throwable $ignored) {}
+
+            $db->commit();
+
+            Response::success([
+                'verification_id' => $verifId,
+                'vehicle_number' => $formattedVehicle,
+                'normalized_vehicle_number' => $normalized,
+                'verification_status' => 'verified',
+                'statusLabel' => 'Verified ✓',
+                'message' => "Motorcycle registration number {$formattedVehicle} saved successfully."
+            ], 'Vehicle registration number saved');
+
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            Response::error('Failed to verify registration number: ' . $e->getMessage(), 500);
+        }
+    }
+                ");
+                $ins->execute([
+                    'uid' => $userId,
+                    'vnum' => $formattedVehicle,
+                    'norm' => $normalized,
+                    'img' => $imageRef,
+                    'ocr' => $ocrNormalized !== '' ? $ocrNormalized : null,
+                    'status' => $status
+                ]);
+                $verifId = (int)$db->lastInsertId();
+            }
+
+            // Sync into rider_profiles if profile row exists
+            $rpUpd = $db->prepare('UPDATE rider_profiles SET motorcycle_registration_number = :vnum WHERE user_id = :uid');
+            $rpUpd->execute(['vnum' => $formattedVehicle, 'uid' => $userId]);
+
+            $db->commit();
+
+            Response::success([
+                'verification_id' => $verifId,
+                'vehicle_number' => $formattedVehicle,
+                'normalized_vehicle_number' => $normalized,
+                'ocr_extracted_number' => $ocrNormalized !== '' ? $ocrNormalized : null,
+                'number_plate_image' => $imageRef,
+                'verification_status' => $status,
+                'status_label' => $statusLabel,
+                'message' => $msg
+            ], $msg);
+        } catch (\PDOException $pdoEx) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            if ((string)$pdoEx->getCode() === '23000') {
+                Response::error('This vehicle number is already linked to another RouteMate account.', 409);
+            }
+            Response::serverError('Failed to save vehicle number plate verification', $pdoEx, 500);
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            Response::serverError('Failed to verify vehicle number plate', $e, 500);
         }
     }
 }

@@ -182,14 +182,13 @@ class ProfileValidator {
         if ($brand === '') $missing['motorcycle_brand'] = 'Motorcycle Brand is required.';
         if ($model === '') $missing['motorcycle_model'] = 'Motorcycle Model is required.';
         if ($cc < 50 || $cc > 2500) $missing['motorcycle_cc'] = 'Engine Capacity (CC) must be between 50 and 2500.';
-        if (!self::isValidRegistrationNumber($regNo)) $missing['motorcycle_registration_number'] = 'Valid Motorcycle Registration Number is required (e.g. TN01AB1234).';
         if (!in_array($expLevel, self::VALID_EXPERIENCE_LEVELS, true)) $missing['riding_experience'] = 'Riding Experience Level is required.';
         if ($yearsRaw === null || $yearsRaw === '' || !is_numeric($yearsRaw) || (int)$yearsRaw < 0 || (int)$yearsRaw > 70) {
             $missing['years_experience'] = 'Years of Riding Experience is required (0-70).';
         }
         if (empty($styles)) $missing['riding_styles'] = 'Select at least one Preferred Riding Style.';
 
-        $totalChecks = 12;
+        $totalChecks = 11;
         $completedChecks = $totalChecks - count($missing);
         $percentage = (int)round(($completedChecks * 100) / $totalChecks);
 

@@ -4,9 +4,13 @@ import android.content.Context
 import com.example.routemate.data.remote.AdminRejectRequest
 import com.example.routemate.data.remote.AdminVerificationsResponseDto
 import com.example.routemate.data.remote.ApiConstants
+import com.example.routemate.data.remote.CheckVehicleNumberRequest
+import com.example.routemate.data.remote.CheckVehicleNumberResponseDto
 import com.example.routemate.data.remote.RetrofitClient
 import com.example.routemate.data.remote.VerificationDocumentDto
 import com.example.routemate.data.remote.VerificationStatusDto
+import com.example.routemate.data.remote.VerifyNumberPlateRequest
+import com.example.routemate.data.remote.VerifyNumberPlateResponseDto
 import com.example.routemate.utils.PreparedVerificationFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -258,6 +262,40 @@ class VerificationRepository {
             else Result.failure(Exception(res.message ?: "Rejection failed"))
         } catch (e: Exception) {
             Result.failure(Exception(parseErrorMessage(e, "Failed to reject verification"), e))
+        }
+    }
+
+    suspend fun checkVehicleNumber(vehicleNumber: String): Result<CheckVehicleNumberResponseDto> = withContext(Dispatchers.IO) {
+        try {
+            val res = RetrofitClient.getApiService().checkVehicleNumber(CheckVehicleNumberRequest(vehicleNumber))
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Vehicle number check failed"))
+        } catch (e: Exception) {
+            Result.failure(Exception(parseErrorMessage(e, "Vehicle number check failed"), e))
+        }
+    }
+
+    suspend fun verifyNumberPlate(
+        vehicleNumber: String,
+        ocrExtractedNumber: String?,
+        documentId: Int?,
+        numberPlateImage: String? = null,
+        manualReview: Boolean = false
+    ): Result<VerifyNumberPlateResponseDto> = withContext(Dispatchers.IO) {
+        try {
+            val res = RetrofitClient.getApiService().verifyNumberPlate(
+                VerifyNumberPlateRequest(
+                    vehicleNumber = vehicleNumber,
+                    ocrExtractedNumber = ocrExtractedNumber,
+                    documentId = documentId,
+                    numberPlateImage = numberPlateImage,
+                    manualReview = manualReview
+                )
+            )
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Number plate verification failed"))
+        } catch (e: Exception) {
+            Result.failure(Exception(parseErrorMessage(e, "Number plate verification failed"), e))
         }
     }
 

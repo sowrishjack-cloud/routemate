@@ -20,7 +20,7 @@ class ProfileValidationTest {
         assertEquals(0, empty.completionPercentage)
 
         val errors = ProfileViewModel.validateProfileInput(empty)
-        assertEquals(12, errors.size)
+        assertEquals(11, errors.size)
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_FULL_NAME))
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_EMAIL))
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_PHONE_NUMBER))
@@ -29,7 +29,6 @@ class ProfileValidationTest {
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_MOTORCYCLE_BRAND))
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_MOTORCYCLE_MODEL))
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_MOTORCYCLE_CC))
-        assertTrue(errors.containsKey(ProfileViewModel.FIELD_MOTORCYCLE_REG))
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_RIDING_EXPERIENCE))
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_YEARS_EXPERIENCE))
         assertTrue(errors.containsKey(ProfileViewModel.FIELD_RIDING_STYLES))
@@ -67,6 +66,8 @@ class ProfileValidationTest {
             motorcycleModel = "Himalayan 450",
             motorcycleCc = "452",
             motorcycleRegistrationNumber = "TN 37 AB 4501",
+            numberPlateImageUrl = "verification/documents/1/file",
+            numberPlateStatus = "verified",
             ridingExperience = "Experienced",
             yearsExperience = "5",
             ridingStyles = listOf("Touring", "Adventure")
@@ -88,6 +89,8 @@ class ProfileValidationTest {
             motorcycleModel = "Himalayan 450",
             motorcycleCc = "452",
             motorcycleRegistrationNumber = "TN 37 AB 4501",
+            numberPlateImageUrl = "verification/documents/1/file",
+            numberPlateStatus = "verified",
             ridingExperience = "Experienced",
             yearsExperience = "5",
             ridingStyles = listOf("Touring"),

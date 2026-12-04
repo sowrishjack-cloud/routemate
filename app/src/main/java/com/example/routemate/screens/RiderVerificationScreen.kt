@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
 import com.example.routemate.data.remote.AdminVerificationSubmissionDto
 import com.example.routemate.data.remote.SessionManager
+import com.example.routemate.data.remote.VerificationDocumentDto
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.ui.theme.*
 import com.example.routemate.utils.OnDeviceFaceCheckHelper
@@ -78,8 +79,16 @@ fun RiderVerificationScreen(
 
     var showSelfieSourceDialog by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var vehicleNumberInput by remember { mutableStateOf("") }
     var localErrorBanner by remember { mutableStateOf<String?>(null) }
     var previewTarget by remember { mutableStateOf<PreviewModalTarget?>(null) }
+
+    LaunchedEffect(uiState.status.vehicleVerification?.vehicleNumber) {
+        val existingPlate = uiState.status.vehicleVerification?.vehicleNumber
+        if (vehicleNumberInput.isBlank() && !existingPlate.isNullOrBlank()) {
+            vehicleNumberInput = existingPlate
+        }
+    }
 
     var rejectTargetSubmission by remember { mutableStateOf<AdminVerificationSubmissionDto?>(null) }
     var rejectReasonInput by remember { mutableStateOf("") }
@@ -1360,7 +1369,7 @@ private fun AdminVerificationReviewSection(
     downloadedFiles: Map<Int, File>,
     isDark: Boolean,
     onRefresh: () -> Unit,
-    onPreviewDoc: (String, com.example.routemate.data.remote.VerificationDocumentDto) -> Unit,
+    onPreviewDoc: (String, VerificationDocumentDto) -> Unit,
     onApprove: (AdminVerificationSubmissionDto) -> Unit,
     onReject: (AdminVerificationSubmissionDto) -> Unit
 ) {

@@ -8,7 +8,12 @@ use RouteMate\Services\GeocodingService;
 use PDO;
 
 class BestTimeToRideService {
-    public function predict(string $destinationName): array {
+    public function predict(
+        string $destinationName,
+        ?string $startingLocation = null,
+        ?string $travelDate = null,
+        ?string $departureTime = null
+    ): array {
         $db = Database::getConnection();
         $cleanDest = trim($destinationName);
 
@@ -128,10 +133,46 @@ class BestTimeToRideService {
             $reasons[] = "Recorded RouteMate group trips cluster around: " . implode(', ', array_slice($peakHistoricalMonths, 0, 3)) . ".";
         }
 
+        $estimatedDuration = null;
+        if ($startingLocation !== null && trim($startingLocation) !== '' && $lat !== null && $lon !== null) {
+            $oGeo = (new GeocodingService())->geocode(trim($startingLocation));
+            if ($oGeo) {
+                $r = (new \RouteMate\Services\RoutingService())->calculateRoute((float)$oGeo['lat'], (float)$oGeo['lon'], $lat, $lon);
+                if ($r && !empty($r['routes'][0]['duration_formatted'])) {
+                    $estimatedDuration = (string)$r['routes'][0]['duration_formatted'];
+                }
+            }
+        }
+
+        $warnings = [];
+        $safetyRecs = ['Wear CE-certified riding jacket, gloves, and full-face helmet'];
+        if ($liveForecastAvailable) {
+            if (($maxRainProb ?? 0) >= 40) {
+                $warnings[] = "Rain risk up to {$maxRainProb}% in the 7-day forecast — carry waterproof gear and reduce cornering speed.";
+            }
+            $peakWind = 0.0;
+            foreach ($forecastDays as $fd) {
+                if ((float)($fd['wind_max_kmh'] ?? 0) > $peakWind) {
+                    $peakWind = (float)$fd['wind_max_kmh'];
+                }
+            }
+            if ($peakWind >= 30.0) {
+                $warnings[] = "Strong winds up to {$peakWind} km/h expected — watch for highway crosswinds.";
+            }
+        }
+        $recommendedDeparture = ($departureTime !== null && trim($departureTime) !== '')
+            ? trim($departureTime)
+            : '05:30 AM – 06:30 AM (optimal daylight & cooler air)';
+
         return [
             'destination' => $destRow['name'] ?? ucfirst($cleanDest),
+            'starting_location' => $startingLocation,
+            'travel_date' => $travelDate,
             'altitude_meters' => (int)($destRow['altitude_meters'] ?? 0),
             'difficulty' => $destRow['difficulty'] ?? 'Moderate',
+            'estimated_riding_duration' => $estimatedDuration,
+            'recommended_departure_time' => $recommendedDeparture,
+            'best_riding_window' => '05:30 AM – 11:30 AM (daylight visibility, lower traffic & calmer winds)',
             'recommended_travel_period' => $recommendedWindow,
             'seasonal_pattern' => $seasonSummary,
             'crowd_prediction' => $crowdLevel,
@@ -143,6 +184,8 @@ class BestTimeToRideService {
             'temp_min_c' => $avgTempMin,
             'temp_max_c' => $avgTempMax,
             'rain_probability_pct' => $maxRainProb,
+            'rain_and_wind_warnings' => $warnings,
+            'safety_recommendations' => $safetyRecs,
             'forecast_7_days' => $forecastDays,
             'explanation' => $reasons
         ];

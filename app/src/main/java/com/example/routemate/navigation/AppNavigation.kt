@@ -448,21 +448,16 @@ fun AppNavigation() {
                             com.example.routemate.screens.ai.RidingBehaviourScreen(
                                 onBack = { activeAiModule = null }
                             )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.AUTO_TEAM_BUILDER ->
-                            com.example.routemate.screens.ai.AutoTeamBuilderScreen(
-                                onBack = { activeAiModule = null },
-                                onOpenTeamsTab = {
-                                    activeAiModule = null
-                                    isShowingAiIntelligence = false
-                                    navigateToTab("teams")
-                                }
-                            )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.TRUST_AND_SAFETY ->
-                            com.example.routemate.screens.ai.TrustAndSafetyScreen(
+                        com.example.routemate.viewmodel.AiIntelligenceModule.RIDER_SAFETY_ADVISOR ->
+                            com.example.routemate.screens.ai.MountainSafetyScreen(
                                 onBack = { activeAiModule = null }
                             )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.MEETING_POINT_ETA ->
-                            com.example.routemate.screens.ai.MeetingPointPredictionScreen(
+                        com.example.routemate.viewmodel.AiIntelligenceModule.WEATHER_AWARE_PLANNING ->
+                            com.example.routemate.screens.ai.WeatherAwarePlanningScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.SMART_REST_STOPS ->
+                            com.example.routemate.screens.ai.SmartRestStopsScreen(
                                 onBack = { activeAiModule = null }
                             )
                     }

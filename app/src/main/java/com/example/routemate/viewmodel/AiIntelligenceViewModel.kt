@@ -16,40 +16,40 @@ enum class AiIntelligenceModule(
     val subtitle: String,
     val badge: String
 ) {
-    RIDER_MATCHING(
-        title = "AI Rider Matching",
-        subtitle = "Learned compatibility scores & model accuracy",
-        badge = "ML Engine"
-    ),
-    BEST_TIME_TO_RIDE(
-        title = "Best Time to Ride",
-        subtitle = "Weather forecast, seasons & crowd predictions",
-        badge = "Weather + Crowd"
-    ),
     TRIP_COST_PREDICTOR(
         title = "Trip Cost Predictor",
-        subtitle = "Distance, CC & regression budget estimates",
+        subtitle = "OSRM distance, fuel, food & stay breakdown",
         badge = "Budget AI"
     ),
     RIDING_BEHAVIOUR(
-        title = "Riding Behaviour Score",
-        subtitle = "Smoothness, acceleration & speed discipline",
+        title = "Rider Behaviour",
+        subtitle = "GPS speed consistency & telemetry score",
         badge = "Telemetry"
     ),
-    AUTO_TEAM_BUILDER(
-        title = "AI Auto Team Builder",
-        subtitle = "Experience-balanced rider squad clustering",
-        badge = "Clustering"
+    RIDER_MATCHING(
+        title = "Rider Trust & Compatibility",
+        subtitle = "Preference matching & partner reliability",
+        badge = "Matching"
     ),
-    TRUST_AND_SAFETY(
-        title = "Rider Trust & Safety",
-        subtitle = "Trust score, sentiment tags & spam moderation",
-        badge = "Moderation"
+    RIDER_SAFETY_ADVISOR(
+        title = "Rider Safety Advisor",
+        subtitle = "Weather, terrain, gear & concern levels",
+        badge = "Safety AI"
     ),
-    MEETING_POINT_ETA(
-        title = "Meeting-Point Lateness",
-        subtitle = "Live arrival ETA, delay & group-split alerts",
-        badge = "Live ETA"
+    BEST_TIME_TO_RIDE(
+        title = "Best Time to Ride",
+        subtitle = "Open-Meteo departure window comparison",
+        badge = "Weather"
+    ),
+    WEATHER_AWARE_PLANNING(
+        title = "Weather-Aware Planning",
+        subtitle = "Route-section weather & rider reliability",
+        badge = "Route Plan"
+    ),
+    SMART_REST_STOPS(
+        title = "Smart Rest Stops",
+        subtitle = "Route break stops synced with trip members",
+        badge = "Co-Rider Sync"
     )
 }
 
@@ -65,14 +65,13 @@ data class AiIntelligenceUiState(
     val costPredictionData: TripCostPredictionDto? = null,
     // Module 4: Behaviour
     val behaviourData: RidingBehaviourScoreDto? = null,
-    // Module 5: Auto Team
-    val autoTeamData: AutoTeamBuilderResponseDto? = null,
-    val isCreatingTeam: Boolean = false,
+    val riderPreferences: RiderPreferencesDto? = null,
+    val safetyAdvisorData: SafetyAdvisorResponseDto? = null,
+    val weatherPlanningData: WeatherAwarePlanningResponseDto? = null,
+    val smartRestStopsData: SmartRestStopsResponseDto? = null,
     // Module 6: Trust & Moderation
     val trustProfile: RiderTrustProfileDto? = null,
-    val moderationData: ModerationDashboardDto? = null,
-    // Module 7: Meeting point ETA
-    val meetingPointPrediction: MeetingPointPredictionResponseDto? = null
+    val moderationData: ModerationDashboardDto? = null
 )
 
 class AiIntelligenceViewModel(
@@ -112,25 +111,132 @@ class AiIntelligenceViewModel(
         }
     }
 
-    fun loadBestTime(destination: String) {
+    fun loadBestTime(
+        destination: String,
+        startingLocation: String? = null,
+        travelDate: String? = null,
+        departureTime: String? = null
+    ) {
         if (destination.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Please enter a destination name") }
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repository.getBestTimeToRide(destination.trim()).fold(
+            repository.getBestTimeToRide(
+                destination.trim(),
+                startingLocation?.trim(),
+                travelDate?.trim(),
+                departureTime?.trim()
+            ).fold(
                 onSuccess = { data -> _uiState.update { it.copy(isLoading = false, bestTimeData = data) } },
                 onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
             )
         }
     }
 
-    fun predictTripCost(distanceKm: Double, cc: Int, riders: Int, teamId: Int? = null, fuelPrice: Double = 103.0) {
+    fun predictTripCost(
+        distanceKm: Double,
+        cc: Int,
+        riders: Int,
+        teamId: Int? = null,
+        fuelPrice: Double = 103.0,
+        startingLocation: String? = null,
+        destination: String? = null,
+        travelDays: Int? = null,
+        mileageKmpl: Double? = null,
+        accommodationBudget: Double? = null,
+        foodBudget: Double? = null,
+        otherExpenses: Double? = null
+    ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repository.predictTripCost(distanceKm, cc, riders, teamId, fuelPrice).fold(
+            repository.predictTripCost(
+                distanceKm, cc, riders, teamId, fuelPrice,
+                startingLocation, destination, travelDays, mileageKmpl,
+                accommodationBudget, foodBudget, otherExpenses
+            ).fold(
                 onSuccess = { data -> _uiState.update { it.copy(isLoading = false, costPredictionData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun loadSafetyAdvisor(startingLocation: String, destination: String, travelDate: String? = null) {
+        if (destination.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter a destination") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.getSafetyAdvisor(startingLocation.trim(), destination.trim(), travelDate?.trim()).fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, safetyAdvisorData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun loadWeatherAwarePlanning(startingLocation: String, destination: String, travelDate: String? = null) {
+        if (startingLocation.isBlank() || destination.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter starting location and destination") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.getWeatherAwarePlanning(startingLocation.trim(), destination.trim(), travelDate?.trim()).fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, weatherPlanningData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun loadSmartRestStops(tripId: Int?, startingLocation: String, destination: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.getSmartRestStops(tripId, startingLocation.trim(), destination.trim()).fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, smartRestStopsData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun selectRestStop(tripId: Int, stop: SmartRestStopSuggestionDto, startingLocation: String, destination: String) {
+        viewModelScope.launch {
+            repository.selectRestStop(tripId, stop).fold(
+                onSuccess = {
+                    _uiState.update { it.copy(actionSuccess = "Rest stop '${stop.placeName}' shared with trip members") }
+                    loadSmartRestStops(tripId, startingLocation, destination)
+                },
+                onFailure = { e -> _uiState.update { it.copy(errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun respondRestStop(stopId: Int, decision: String, tripId: Int?, startingLocation: String, destination: String) {
+        viewModelScope.launch {
+            repository.respondRestStop(stopId, decision).fold(
+                onSuccess = {
+                    _uiState.update { it.copy(actionSuccess = "Stop marked as $decision") }
+                    loadSmartRestStops(tripId, startingLocation, destination)
+                },
+                onFailure = { e -> _uiState.update { it.copy(errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun loadRiderPreferences() {
+        viewModelScope.launch {
+            repository.getRiderPreferences().onSuccess { p ->
+                _uiState.update { it.copy(riderPreferences = p) }
+            }
+        }
+    }
+
+    fun saveRiderPreferences(prefs: Map<String, Any>) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.saveRiderPreferences(prefs).fold(
+                onSuccess = { p -> _uiState.update { it.copy(isLoading = false, riderPreferences = p, actionSuccess = "Preferences updated") } },
                 onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
             )
         }
@@ -142,68 +248,6 @@ class AiIntelligenceViewModel(
             repository.getRidingBehaviourScore(tripId).fold(
                 onSuccess = { data -> _uiState.update { it.copy(isLoading = false, behaviourData = data) } },
                 onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
-            )
-        }
-    }
-
-    fun buildAutoTeams(
-        destination: String,
-        startingCity: String,
-        dates: String,
-        budget: Int,
-        style: String,
-        experience: String,
-        maxRiders: Int
-    ) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, actionSuccess = null) }
-            repository.getAutoTeamRecommendations(
-                destination = destination,
-                startingCity = startingCity,
-                dates = dates,
-                budget = budget,
-                ridingStyle = style,
-                experienceLevel = experience,
-                maxRiders = maxRiders
-            ).fold(
-                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, autoTeamData = data) } },
-                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
-            )
-        }
-    }
-
-    fun confirmAndCreateTeam(team: AutoRecommendedTeamDto, onCreated: () -> Unit = {}) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isCreatingTeam = true, errorMessage = null, actionSuccess = null) }
-            val req = CreateTeamRequest(
-                name = team.teamName,
-                destination = team.destination,
-                startingPoint = team.startingCity,
-                dates = team.travelDates,
-                route = "${team.startingCity} to ${team.destination}",
-                budget = team.budget,
-                target = team.maxCapacity,
-                level = "Balanced",
-                description = team.reasons.joinToString(". ")
-            )
-            teamRepository.createTeam(req).fold(
-                onSuccess = {
-                    _uiState.update {
-                        it.copy(
-                            isCreatingTeam = false,
-                            actionSuccess = "Team '${team.teamName}' created! You can now invite matched riders from Teams."
-                        )
-                    }
-                    onCreated()
-                },
-                onFailure = { e ->
-                    _uiState.update {
-                        it.copy(
-                            isCreatingTeam = false,
-                            errorMessage = e.localizedMessage ?: "Failed to create team"
-                        )
-                    }
-                }
             )
         }
     }
@@ -244,16 +288,6 @@ class AiIntelligenceViewModel(
                     loadTrustAndModeration(currentUserId)
                 },
                 onFailure = { e -> _uiState.update { it.copy(errorMessage = e.localizedMessage) } }
-            )
-        }
-    }
-
-    fun loadMeetingPointPrediction(tripId: Int) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repository.getMeetingPointPrediction(tripId).fold(
-                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, meetingPointPrediction = data) } },
-                onFailure = { e -> _uiState.update { it.copy(isLoading = false, meetingPointPrediction = null, errorMessage = e.localizedMessage) } }
             )
         }
     }

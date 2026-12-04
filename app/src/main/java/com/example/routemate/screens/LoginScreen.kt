@@ -37,9 +37,11 @@ import com.example.routemate.R
 import com.example.routemate.components.ServerConfigDialog
 import com.example.routemate.data.remote.SessionManager
 import com.example.routemate.data.repository.AuthRepository
+import com.example.routemate.data.repository.EmailNotVerifiedException
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.ui.theme.*
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -58,7 +60,21 @@ fun LoginScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
     var showServerConfig by remember { mutableStateOf(false) }
+
+    // Unverified Gmail OTP flow inside LoginScreen
+    var unverifiedEmail by remember { mutableStateOf<String?>(null) }
+    var showOtpPrompt by remember { mutableStateOf(false) }
+    var otpCode by remember { mutableStateOf("") }
+    var resendCooldownSec by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(showOtpPrompt, resendCooldownSec) {
+        if (showOtpPrompt && resendCooldownSec > 0) {
+            delay(1000L)
+            resendCooldownSec -= 1
+        }
+    }
 
     val bgGradient = if (isDark) {
         listOf(Color(0xFF071120), DarkBackground, Color(0xFF0B192E))
@@ -269,7 +285,10 @@ fun LoginScreen(
                                     performLogin(
                                         email, password, authRepository, scope,
                                         onLoading = { isLoading = it },
-                                        onError = { errorMessage = it },
+                                        onError = { errorMessage = it; infoMessage = null },
+                                        onRequiresOtp = { targetEmail ->
+                                            unverifiedEmail = targetEmail
+                                        },
                                         onSuccess = onLoginSuccess
                                     )
                                 }
@@ -278,13 +297,148 @@ fun LoginScreen(
                         shape = RoundedCornerShape(14.dp)
                     )
 
+                    if (infoMessage != null) {
+                        Text(
+                            text = infoMessage ?: "",
+                            color = AccentGreen,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    // Offer inline Gmail verification if account exists but Gmail is unverified
+                    if (unverifiedEmail != null && !showOtpPrompt) {
+                        OutlinedButton(
+                            onClick = {
+                                val target = unverifiedEmail ?: email.trim().lowercase()
+                                isLoading = true
+                                errorMessage = null
+                                scope.launch {
+                                    val r = authRepository.sendOtp(target)
+                                    isLoading = false
+                                    r.fold(
+                                        onSuccess = { info ->
+                                            showOtpPrompt = true
+                                            resendCooldownSec = info.resendCooldownSeconds.coerceIn(30, 60)
+                                            infoMessage = "6-digit OTP sent to $target."
+                                        },
+                                        onFailure = { err ->
+                                            errorMessage = err.localizedMessage ?: "Failed to send OTP."
+                                            showOtpPrompt = true
+                                        }
+                                    )
+                                }
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.MarkEmailRead, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Verify Gmail Now", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (showOtpPrompt && unverifiedEmail != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isDark) DarkSurfaceVariant else IceBlue,
+                            border = BorderStroke(1.dp, if (isDark) DarkBorder else Color(0xFFCCE0FF))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "Enter 6-digit OTP sent to ${unverifiedEmail}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = primaryTextColor
+                                )
+                                OutlinedTextField(
+                                    value = otpCode,
+                                    onValueChange = { otpCode = it.filter { c -> c.isDigit() }.take(6); errorMessage = null },
+                                    label = { Text("6-Digit OTP") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            val target = unverifiedEmail ?: return@Button
+                                            isLoading = true
+                                            errorMessage = null
+                                            scope.launch {
+                                                val res = authRepository.verifyOtp(target, otpCode)
+                                                isLoading = false
+                                                res.fold(
+                                                    onSuccess = {
+                                                        AppSettingsState.activeTestNotification = "✨ Welcome, ${it.fullName}!"
+                                                        onLoginSuccess()
+                                                    },
+                                                    onFailure = { err ->
+                                                        errorMessage = err.localizedMessage ?: "Invalid or expired OTP."
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        enabled = !isLoading && otpCode.length == 6,
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color.White),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Verify Gmail", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val target = unverifiedEmail ?: return@TextButton
+                                            isLoading = true
+                                            errorMessage = null
+                                            scope.launch {
+                                                val r = authRepository.sendOtp(target)
+                                                isLoading = false
+                                                r.fold(
+                                                    onSuccess = { info ->
+                                                        resendCooldownSec = info.resendCooldownSeconds.coerceIn(30, 60)
+                                                        infoMessage = "New OTP sent to $target."
+                                                    },
+                                                    onFailure = { err ->
+                                                        errorMessage = err.localizedMessage ?: "Could not resend OTP."
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        enabled = !isLoading && resendCooldownSec == 0
+                                    ) {
+                                        Text(
+                                            if (resendCooldownSec > 0) "Resend (${resendCooldownSec}s)" else "Resend OTP",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Sign In Button
                     Button(
                         onClick = {
+                            unverifiedEmail = null
+                            showOtpPrompt = false
                             performLogin(
                                 email, password, authRepository, scope,
                                 onLoading = { isLoading = it },
-                                onError = { errorMessage = it },
+                                onError = { errorMessage = it; infoMessage = null },
+                                onRequiresOtp = { targetEmail ->
+                                    unverifiedEmail = targetEmail
+                                },
                                 onSuccess = onLoginSuccess
                             )
                         },
@@ -356,6 +510,7 @@ private fun performLogin(
     scope: CoroutineScope,
     onLoading: (Boolean) -> Unit,
     onError: (String?) -> Unit,
+    onRequiresOtp: (String) -> Unit,
     onSuccess: () -> Unit
 ) {
     onLoading(true)
@@ -369,6 +524,9 @@ private fun performLogin(
                 onSuccess()
             },
             onFailure = { error ->
+                if (error is EmailNotVerifiedException) {
+                    onRequiresOtp(error.email)
+                }
                 onError(error.localizedMessage ?: "Login failed. Check server connection.")
             }
         )

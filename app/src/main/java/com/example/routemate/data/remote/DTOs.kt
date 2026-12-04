@@ -23,12 +23,47 @@ data class RegisterRequest(
     @SerializedName("password") val password: String,
     @SerializedName("full_name") val fullName: String,
     @SerializedName("phone_number") val phoneNumber: String? = null,
-    @SerializedName("city_state") val cityState: String? = null
+    @SerializedName("city_state") val cityState: String? = null,
+    @SerializedName("firebase_id_token") val firebaseIdToken: String
 )
 
 data class AuthData(
     @SerializedName("token") val token: String,
     @SerializedName("user") val user: UserDto
+)
+
+data class CheckEmailRequest(
+    @SerializedName("email") val email: String
+)
+
+data class CheckEmailResponseDto(
+    @SerializedName("available") val available: Boolean = true,
+    @SerializedName("exists") val exists: Boolean = false,
+    @SerializedName("email_verified") val emailVerified: Boolean = false,
+    @SerializedName("message") val message: String? = null
+)
+
+data class RegisterResponseDto(
+    @SerializedName("requires_otp_verification") val requiresOtpVerification: Boolean = true,
+    @SerializedName("email_verified") val emailVerified: Boolean = false,
+    @SerializedName("email") val email: String = "",
+    @SerializedName("expires_in_seconds") val expiresInSeconds: Int = 300,
+    @SerializedName("resend_cooldown_seconds") val resendCooldownSeconds: Int = 45
+)
+
+data class SendOtpRequest(
+    @SerializedName("email") val email: String
+)
+
+data class SendOtpResponseDto(
+    @SerializedName("email") val email: String = "",
+    @SerializedName("expires_in_seconds") val expiresInSeconds: Int = 300,
+    @SerializedName("resend_cooldown_seconds") val resendCooldownSeconds: Int = 45
+)
+
+data class VerifyOtpRequest(
+    @SerializedName("email") val email: String,
+    @SerializedName("otp") val otp: String
 )
 
 data class UserDto(
@@ -42,6 +77,8 @@ data class UserDto(
     @SerializedName("avatar_url") val avatarUrl: String? = null,
     @SerializedName("theme_preference") val themePreference: String? = "system",
     @SerializedName("is_verified") val isVerified: Boolean = false,
+    @SerializedName("email_verified") val emailVerified: Boolean = false,
+    @SerializedName("account_status") val accountStatus: String = "active",
     @SerializedName("role") val role: String = "user",
     @SerializedName("profile_completed") val profileCompleted: Boolean = false
 )

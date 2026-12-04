@@ -392,14 +392,6 @@ fun CreateProfileScreen(
                     keyboardType = KeyboardType.Number,
                     onValueChange = { viewModel.updateMotorcycleCc(it) }
                 )
-                ValidatedInputField(
-                    label = "Motorcycle Registration Number *",
-                    value = state.motorcycleRegistrationNumber,
-                    placeholder = "e.g. TN 01 AB 1234",
-                    errorText = state.fieldErrors[ProfileViewModel.FIELD_MOTORCYCLE_REG],
-                    capitalization = KeyboardCapitalization.Characters,
-                    onValueChange = { viewModel.updateMotorcycleRegistrationNumber(it) }
-                )
             }
 
             // Section 3: Riding Experience (Required)

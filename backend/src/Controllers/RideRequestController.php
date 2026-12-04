@@ -788,6 +788,377 @@ class RideRequestController {
         Response::success($mergedPartners, 'Accepted rider connections retrieved');
     }
 
+    /**
+     * GET /api/rider-requests/{id}
+     */
+    public function getDetails(int $requestId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+        $db = Database::getConnection();
+
+        $stmt = $db->prepare('
+            SELECT r.*, su.full_name AS sender_name, su.avatar_url AS sender_avatar,
+                   ru.full_name AS receiver_name, ru.avatar_url AS receiver_avatar
+            FROM rider_connection_requests r
+            JOIN users su ON r.sender_id = su.id
+            JOIN users ru ON r.receiver_id = ru.id
+            WHERE r.id = :id AND (r.sender_id = :u1 OR r.receiver_id = :u2)
+            LIMIT 1
+        ');
+        $stmt->execute(['id' => $requestId, 'u1' => $userId, 'u2' => $userId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            Response::error('Ride request not found', 404);
+        }
+        Response::success($row, 'Ride request details retrieved');
+    }
+
+    /**
+     * PUT/POST /api/rider-requests/{id}/cancel
+     */
+    public function cancel(int $requestId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+        $db = Database::getConnection();
+
+        $stmt = $db->prepare('SELECT id, sender_id, status FROM rider_connection_requests WHERE id = :id LIMIT 1');
+        $stmt->execute(['id' => $requestId]);
+        $req = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$req) {
+            Response::error('Ride request not found', 404);
+        }
+        if ((int)$req['sender_id'] !== $userId) {
+            Response::error('Only the sender can cancel this ride request', 403);
+        }
+        if ($req['status'] !== 'pending') {
+            Response::error('Only pending requests can be cancelled', 409);
+        }
+
+        $upd = $db->prepare('UPDATE rider_connection_requests SET status = "cancelled" WHERE id = :id');
+        $upd->execute(['id' => $requestId]);
+
+        Response::success(['id' => $requestId, 'status' => 'cancelled'], 'Ride request cancelled');
+    }
+
+    /**
+     * DELETE /api/rider-requests/connections/{id}
+     * POST /api/rider-requests/connections/{id}/disconnect
+     */
+    public function disconnect(int $connectionId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+        $db = Database::getConnection();
+
+        try {
+            $db->beginTransaction();
+            $teamId = null;
+            $partnerId = null;
+
+            if ($connectionId >= 100000) {
+                $tmId = $connectionId - 100000;
+                $tmStmt = $db->prepare('SELECT team_id, user_id FROM team_members WHERE id = :tmid LIMIT 1');
+                $tmStmt->execute(['tmid' => $tmId]);
+                $tmRow = $tmStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$tmRow) {
+                    $db->rollBack();
+                    Response::error('Connection not found', 404);
+                }
+                $teamId = (int)$tmRow['team_id'];
+                $partnerId = (int)$tmRow['user_id'];
+
+                // Verify caller is in this team
+                $meStmt = $db->prepare('SELECT id FROM team_members WHERE team_id = :tid AND user_id = :uid AND status = "approved" LIMIT 1');
+                $meStmt->execute(['tid' => $teamId, 'uid' => $userId]);
+                if (!$meStmt->fetch()) {
+                    $db->rollBack();
+                    Response::error('You are not part of this connection', 403);
+                }
+            } else {
+                $reqStmt = $db->prepare('SELECT id, sender_id, receiver_id, team_id, status FROM rider_connection_requests WHERE id = :id LIMIT 1');
+                $reqStmt->execute(['id' => $connectionId]);
+                $reqRow = $reqStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$reqRow) {
+                    $db->rollBack();
+                    Response::error('Connection not found', 404);
+                }
+                $senderId = (int)$reqRow['sender_id'];
+                $receiverId = (int)$reqRow['receiver_id'];
+                if ($senderId !== $userId && $receiverId !== $userId) {
+                    $db->rollBack();
+                    Response::error('Unauthorized to disconnect this connection', 403);
+                }
+                $partnerId = ($senderId === $userId) ? $receiverId : $senderId;
+                $teamId = !empty($reqRow['team_id']) ? (int)$reqRow['team_id'] : null;
+
+                $upd = $db->prepare('UPDATE rider_connection_requests SET status = "cancelled" WHERE id = :id');
+                $upd->execute(['id' => $connectionId]);
+            }
+
+            // Also cancel any accepted direct connection requests between these two users on the same team
+            if ($partnerId) {
+                $cancelBoth = $db->prepare('
+                    UPDATE rider_connection_requests
+                    SET status = "cancelled"
+                    WHERE ((sender_id = :u1 AND receiver_id = :p1) OR (sender_id = :p2 AND receiver_id = :u2))
+                      AND status = "accepted"
+                ');
+                $cancelBoth->execute(['u1' => $userId, 'p1' => $partnerId, 'p2' => $partnerId, 'u2' => $userId]);
+            }
+
+            // If there is an associated team, remove current user from team_members (if not sole leader) or mark left
+            if ($teamId) {
+                $delMember = $db->prepare('DELETE FROM team_members WHERE team_id = :tid AND user_id = :uid');
+                $delMember->execute(['tid' => $teamId, 'uid' => $userId]);
+
+                $cntStmt = $db->prepare('SELECT COUNT(DISTINCT user_id) FROM team_members WHERE team_id = :tid AND status = "approved"');
+                $cntStmt->execute(['tid' => $teamId]);
+                $remaining = max(0, (int)$cntStmt->fetchColumn());
+
+                $updTeam = $db->prepare('UPDATE teams SET members = :m WHERE id = :tid');
+                $updTeam->execute(['m' => $remaining, 'tid' => $teamId]);
+            }
+
+            $db->commit();
+            Response::success(['connection_id' => $connectionId, 'disconnected' => true], 'Disconnected successfully');
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            Response::serverError('Failed to disconnect partner', $e, 500);
+        }
+    }
+
+    private function resolveConnectionContext(PDO $db, int $userId, int $connectionId): ?array {
+        if ($connectionId >= 100000) {
+            $tmId = $connectionId - 100000;
+            $stmt = $db->prepare('
+                SELECT tm2.user_id AS partner_id, u.full_name AS partner_name, u.city_state AS partner_city,
+                       me.city_state AS my_city, t.id AS team_id, t.starting_point, t.destination,
+                       t.meeting_point, t.meeting_point_lat, t.meeting_point_lng
+                FROM team_members tm2
+                JOIN team_members tm1 ON tm1.team_id = tm2.team_id AND tm1.user_id = :uid AND tm1.status = "approved"
+                JOIN teams t ON t.id = tm2.team_id
+                JOIN users u ON u.id = tm2.user_id
+                JOIN users me ON me.id = :uid2
+                WHERE tm2.id = :tmid AND tm2.status = "approved"
+                LIMIT 1
+            ');
+            $stmt->execute(['uid' => $userId, 'uid2' => $userId, 'tmid' => $tmId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            return $row ?: null;
+        }
+
+        $stmt = $db->prepare('
+            SELECT r.id AS request_id, r.team_id,
+                   CASE WHEN r.sender_id = :u1 THEN r.receiver_id ELSE r.sender_id END AS partner_id,
+                   u.full_name AS partner_name, u.city_state AS partner_city,
+                   me.city_state AS my_city,
+                   COALESCE(NULLIF(t.starting_point, ""), r.start_location) AS starting_point,
+                   COALESCE(NULLIF(t.destination, ""), r.destination) AS destination,
+                   COALESCE(NULLIF(t.meeting_point, ""), r.meeting_point) AS meeting_point,
+                   COALESCE(t.meeting_point_lat, r.meeting_point_lat) AS meeting_point_lat,
+                   COALESCE(t.meeting_point_lng, r.meeting_point_lng) AS meeting_point_lng
+            FROM rider_connection_requests r
+            JOIN users u ON u.id = (CASE WHEN r.sender_id = :u2 THEN r.receiver_id ELSE r.sender_id END)
+            JOIN users me ON me.id = :u3
+            LEFT JOIN teams t ON t.id = r.team_id
+            WHERE r.id = :id AND (r.sender_id = :u4 OR r.receiver_id = :u5)
+            LIMIT 1
+        ');
+        $stmt->execute(['u1' => $userId, 'u2' => $userId, 'u3' => $userId, 'id' => $connectionId, 'u4' => $userId, 'u5' => $userId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * GET /api/rider-requests/connections/{id}/meeting-point
+     */
+    public function getMeetingPoint(int $connectionId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+        $db = Database::getConnection();
+
+        $ctx = $this->resolveConnectionContext($db, $userId, $connectionId);
+        if (!$ctx) {
+            Response::error('Connection not found or unauthorized', 404);
+        }
+
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        $routing = new \RouteMate\Services\RoutingService();
+
+        $partnerId = (int)$ctx['partner_id'];
+        $teamId = !empty($ctx['team_id']) ? (int)$ctx['team_id'] : null;
+        $startName = (string)($ctx['starting_point'] ?? '');
+        $destName = (string)($ctx['destination'] ?? '');
+
+        // Fetch live GPS locations from trip_rider_locations
+        $locStmt = $db->prepare('
+            SELECT user_id, latitude, longitude, speed, bearing, accuracy, is_sharing, updated_at
+            FROM trip_rider_locations
+            WHERE user_id IN (:u1, :p1)
+            ' . ($teamId ? 'AND (trip_id = :tid OR trip_id IS NULL)' : '') . '
+            ORDER BY updated_at DESC
+        ');
+        $locParams = ['u1' => $userId, 'p1' => $partnerId];
+        if ($teamId) $locParams['tid'] = $teamId;
+        $locStmt->execute($locParams);
+        $locRows = $locStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $myLocation = null;
+        $partnerLocation = null;
+        foreach ($locRows as $lr) {
+            $uid = (int)$lr['user_id'];
+            $entry = [
+                'user_id' => $uid,
+                'latitude' => (float)$lr['latitude'],
+                'longitude' => (float)$lr['longitude'],
+                'speed' => (float)($lr['speed'] ?? 0),
+                'bearing' => (float)($lr['bearing'] ?? 0),
+                'accuracy' => (float)($lr['accuracy'] ?? 0),
+                'is_sharing' => (bool)$lr['is_sharing'],
+                'updated_at' => $lr['updated_at']
+            ];
+            if ($uid === $userId && $myLocation === null) $myLocation = $entry;
+            if ($uid === $partnerId && $partnerLocation === null) $partnerLocation = $entry;
+        }
+
+        $destGeo = $destName !== '' ? $geocoding->geocode($destName) : null;
+        $startGeo = $startName !== '' ? $geocoding->geocode($startName) : null;
+        $partnerCityGeo = !empty($ctx['partner_city']) ? $geocoding->geocode((string)$ctx['partner_city']) : null;
+        $myCityGeo = !empty($ctx['my_city']) ? $geocoding->geocode((string)$ctx['my_city']) : null;
+
+        $mpLat = isset($ctx['meeting_point_lat']) && $ctx['meeting_point_lat'] !== null ? (float)$ctx['meeting_point_lat'] : null;
+        $mpLng = isset($ctx['meeting_point_lng']) && $ctx['meeting_point_lng'] !== null ? (float)$ctx['meeting_point_lng'] : null;
+        $mpLabel = !empty($ctx['meeting_point']) ? (string)$ctx['meeting_point'] : '';
+        $recalculate = !empty($_GET['recalculate']);
+
+        // Calculate shared-route meeting point along route towards destination if missing or recalculate=1
+        $myOriginLat = $myLocation['latitude'] ?? ($myCityGeo['lat'] ?? ($startGeo['lat'] ?? null));
+        $myOriginLon = $myLocation['longitude'] ?? ($myCityGeo['lon'] ?? ($startGeo['lon'] ?? null));
+        $partnerOriginLat = $partnerLocation['latitude'] ?? ($partnerCityGeo['lat'] ?? ($startGeo['lat'] ?? null));
+        $partnerOriginLon = $partnerLocation['longitude'] ?? ($partnerCityGeo['lon'] ?? ($startGeo['lon'] ?? null));
+
+        if (($mpLat === null || $mpLng === null || $recalculate) && $destGeo && $myOriginLat !== null && $myOriginLon !== null) {
+            // Try route from midpoint of both riders toward destination, picking ~35% along shared corridor
+            $seedLat = ($partnerOriginLat !== null) ? ($myOriginLat + $partnerOriginLat) / 2.0 : $myOriginLat;
+            $seedLon = ($partnerOriginLon !== null) ? ($myOriginLon + $partnerOriginLon) / 2.0 : $myOriginLon;
+
+            $routeToDest = $routing->calculateRoute((float)$seedLat, (float)$seedLon, (float)$destGeo['lat'], (float)$destGeo['lon']);
+            if ($routeToDest && !empty($routeToDest['routes'][0]['coordinates'])) {
+                $coords = $routeToDest['routes'][0]['coordinates'];
+                $idx = min(count($coords) - 1, max(0, (int)floor(count($coords) * 0.35)));
+                $mpLng = (float)$coords[$idx][0];
+                $mpLat = (float)$coords[$idx][1];
+                $mpLabel = $geocoding->reverseGeocode($mpLat, $mpLng) ?: 'Shared Route Meeting Point';
+            } else {
+                $mpLat = round(((float)$seedLat + (float)$destGeo['lat']) / 2.0, 6);
+                $mpLng = round(((float)$seedLon + (float)$destGeo['lon']) / 2.0, 6);
+                $mpLabel = $geocoding->reverseGeocode($mpLat, $mpLng) ?: 'Route Midpoint';
+            }
+        }
+
+        // Compute routes from both riders to the meeting point
+        $myRoute = null;
+        if ($mpLat !== null && $mpLng !== null && $myOriginLat !== null && $myOriginLon !== null) {
+            $r1 = $routing->calculateRoute((float)$myOriginLat, (float)$myOriginLon, $mpLat, $mpLng);
+            if ($r1 && !empty($r1['routes'][0])) {
+                $myRoute = $r1['routes'][0];
+            }
+        }
+
+        $partnerRoute = null;
+        if ($mpLat !== null && $mpLng !== null && $partnerOriginLat !== null && $partnerOriginLon !== null) {
+            $r2 = $routing->calculateRoute((float)$partnerOriginLat, (float)$partnerOriginLon, $mpLat, $mpLng);
+            if ($r2 && !empty($r2['routes'][0])) {
+                $partnerRoute = $r2['routes'][0];
+            }
+        }
+
+        Response::success([
+            'connection_id' => $connectionId,
+            'team_id' => $teamId,
+            'partner_id' => $partnerId,
+            'partner_name' => $ctx['partner_name'],
+            'starting_point' => $startName,
+            'destination' => $destName,
+            'destination_coords' => $destGeo ? ['lat' => $destGeo['lat'], 'lon' => $destGeo['lon']] : null,
+            'meeting_point' => $mpLabel !== '' ? $mpLabel : 'Not set yet',
+            'latitude' => $mpLat,
+            'longitude' => $mpLng,
+            'my_location' => $myLocation ?: ($myOriginLat !== null ? ['latitude' => $myOriginLat, 'longitude' => $myOriginLon, 'is_fallback_city' => true] : null),
+            'partner_location' => $partnerLocation ?: ($partnerOriginLat !== null ? ['latitude' => $partnerOriginLat, 'longitude' => $partnerOriginLon, 'is_fallback_city' => true] : null),
+            'my_route_to_meeting_point' => $myRoute,
+            'partner_route_to_meeting_point' => $partnerRoute
+        ], 'Meeting point and route data retrieved');
+    }
+
+    /**
+     * PUT/POST /api/rider-requests/connections/{id}/meeting-point
+     */
+    public function updateMeetingPoint(int $connectionId): void {
+        $user = AuthMiddleware::authenticate(false);
+        $userId = (int)$user['id'];
+        $db = Database::getConnection();
+
+        $ctx = $this->resolveConnectionContext($db, $userId, $connectionId);
+        if (!$ctx) {
+            Response::error('Connection not found or unauthorized', 404);
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
+        $label = trim((string)($input['meeting_point'] ?? ''));
+        $lat = isset($input['latitude']) ? (float)$input['latitude'] : null;
+        $lng = isset($input['longitude']) ? (float)$input['longitude'] : null;
+
+        if ($label === '' && ($lat === null || $lng === null)) {
+            Response::error('Meeting point name or coordinates are required', 422);
+        }
+
+        $geocoding = new \RouteMate\Services\GeocodingService();
+        if (($lat === null || $lng === null) && $label !== '') {
+            $geo = $geocoding->geocode($label);
+            if ($geo) {
+                $lat = (float)$geo['lat'];
+                $lng = (float)$geo['lon'];
+            }
+        }
+        if ($label === '' && $lat !== null && $lng !== null) {
+            $label = $geocoding->reverseGeocode($lat, $lng) ?: 'Custom Meeting Point';
+        }
+
+        $teamId = !empty($ctx['team_id']) ? (int)$ctx['team_id'] : null;
+        $partnerId = (int)$ctx['partner_id'];
+
+        if (!empty($ctx['request_id'])) {
+            $updReq = $db->prepare('UPDATE rider_connection_requests SET meeting_point = :mp, meeting_point_lat = :lat, meeting_point_lng = :lng WHERE id = :id');
+            $updReq->execute(['mp' => $label, 'lat' => $lat, 'lng' => $lng, 'id' => (int)$ctx['request_id']]);
+        }
+
+        if ($teamId) {
+            $updTeam = $db->prepare('UPDATE teams SET meeting_point = :mp, meeting_point_lat = :lat, meeting_point_lng = :lng WHERE id = :tid');
+            $updTeam->execute(['mp' => $label, 'lat' => $lat, 'lng' => $lng, 'tid' => $teamId]);
+
+            $updAllReqs = $db->prepare('UPDATE rider_connection_requests SET meeting_point = :mp, meeting_point_lat = :lat, meeting_point_lng = :lng WHERE team_id = :tid');
+            $updAllReqs->execute(['mp' => $label, 'lat' => $lat, 'lng' => $lng, 'tid' => $teamId]);
+        } else {
+            $updPair = $db->prepare('
+                UPDATE rider_connection_requests
+                SET meeting_point = :mp, meeting_point_lat = :lat, meeting_point_lng = :lng
+                WHERE ((sender_id = :u1 AND receiver_id = :p1) OR (sender_id = :p2 AND receiver_id = :u2))
+                  AND status = "accepted"
+            ');
+            $updPair->execute(['mp' => $label, 'lat' => $lat, 'lng' => $lng, 'u1' => $userId, 'p1' => $partnerId, 'p2' => $partnerId, 'u2' => $userId]);
+        }
+
+        Response::success([
+            'connection_id' => $connectionId,
+            'team_id' => $teamId,
+            'meeting_point' => $label,
+            'latitude' => $lat,
+            'longitude' => $lng
+        ], 'Meeting point updated successfully');
+    }
+
     private static function formatTimeAgo(string $timestamp): String {
         $time = strtotime($timestamp);
         if (!$time) return 'Just now';
