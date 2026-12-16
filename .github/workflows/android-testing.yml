@@ -11,9 +11,14 @@ on:
     paths:
       - 'app/**'
 
+concurrency:
+  group: android-testing-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android-build-and-unit:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK 17
@@ -26,9 +31,8 @@ jobs:
         run: chmod +x gradlew
       - name: Build Debug APK
         run: ./gradlew assembleDebug --console=plain
-      - name: Run Android Unit Tests (non-blocking until BUG-001 in AiIntelligenceViewModelTest is updated)
-        continue-on-error: true
-        run: ./gradlew testDebugUnitTest --console=plain
+      - name: Run Android Unit Tests
+        run: ./gradlew testDebugUnitTest --no-daemon --console=plain
       - name: Upload Android Test Reports
         if: always()
         uses: actions/upload-artifact@v4

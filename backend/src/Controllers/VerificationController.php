@@ -34,7 +34,7 @@ class VerificationController {
                 `id` int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 `user_id` int(11) NOT NULL,
                 `verification_id` int(11) DEFAULT NULL,
-                `doc_slot` enum('driving_licence','motorcycle_rc','selfie') NOT NULL,
+                `doc_slot` enum('driving_licence','motorcycle_rc','selfie','number_plate') NOT NULL,
                 `document_type` varchar(60) NOT NULL DEFAULT 'Driving Licence',
                 `original_filename` varchar(255) NOT NULL,
                 `stored_filename` varchar(255) NOT NULL,
@@ -1062,49 +1062,6 @@ class VerificationController {
                 $db->rollBack();
             }
             Response::error('Failed to verify registration number: ' . $e->getMessage(), 500);
-        }
-    }
-                ");
-                $ins->execute([
-                    'uid' => $userId,
-                    'vnum' => $formattedVehicle,
-                    'norm' => $normalized,
-                    'img' => $imageRef,
-                    'ocr' => $ocrNormalized !== '' ? $ocrNormalized : null,
-                    'status' => $status
-                ]);
-                $verifId = (int)$db->lastInsertId();
-            }
-
-            // Sync into rider_profiles if profile row exists
-            $rpUpd = $db->prepare('UPDATE rider_profiles SET motorcycle_registration_number = :vnum WHERE user_id = :uid');
-            $rpUpd->execute(['vnum' => $formattedVehicle, 'uid' => $userId]);
-
-            $db->commit();
-
-            Response::success([
-                'verification_id' => $verifId,
-                'vehicle_number' => $formattedVehicle,
-                'normalized_vehicle_number' => $normalized,
-                'ocr_extracted_number' => $ocrNormalized !== '' ? $ocrNormalized : null,
-                'number_plate_image' => $imageRef,
-                'verification_status' => $status,
-                'status_label' => $statusLabel,
-                'message' => $msg
-            ], $msg);
-        } catch (\PDOException $pdoEx) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-            if ((string)$pdoEx->getCode() === '23000') {
-                Response::error('This vehicle number is already linked to another RouteMate account.', 409);
-            }
-            Response::serverError('Failed to save vehicle number plate verification', $pdoEx, 500);
-        } catch (\Throwable $e) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-            Response::serverError('Failed to verify vehicle number plate', $e, 500);
         }
     }
 }

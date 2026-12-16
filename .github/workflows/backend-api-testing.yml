@@ -12,9 +12,14 @@ on:
       - 'backend/**'
       - 'testing/backend/**'
 
+concurrency:
+  group: backend-api-testing-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   php-lint-and-api-checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Setup PHP 8.2

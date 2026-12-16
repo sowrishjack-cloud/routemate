@@ -12,9 +12,14 @@ on:
       - 'Website/**'
       - 'testing/website/**'
 
+concurrency:
+  group: website-testing-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   website-build-and-verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Set up Node.js

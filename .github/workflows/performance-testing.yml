@@ -12,9 +12,14 @@ on:
       - 'testing/performance/**'
       - '.github/workflows/performance-testing.yml'
 
+concurrency:
+  group: performance-testing-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   k6-staging-load-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Setup Node.js

@@ -12,13 +12,13 @@ class AiIntelligenceViewModelTest {
     @Test
     fun testAllSevenModulesExist() {
         assertEquals(7, AiIntelligenceModule.entries.size)
-        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.RIDER_MATCHING))
-        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.BEST_TIME_TO_RIDE))
+        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.FUEL_CALCULATOR))
+        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.PRE_RIDE_CHECKLIST))
+        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.WEATHER_ADVISOR))
         assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.TRIP_COST_PREDICTOR))
-        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.RIDING_BEHAVIOUR))
-        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.AUTO_TEAM_BUILDER))
-        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.TRUST_AND_SAFETY))
-        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.MEETING_POINT_ETA))
+        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.RIDER_TRUST_COMPATIBILITY))
+        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.BEST_SEASON_TO_TRAVEL))
+        assertTrue(AiIntelligenceModule.entries.contains(AiIntelligenceModule.RIDING_GEAR_ADVISOR))
     }
 
     @Test
@@ -26,14 +26,18 @@ class AiIntelligenceViewModelTest {
         val state = AiIntelligenceUiState()
         assertFalse(state.isLoading)
         assertNull(state.errorMessage)
+        assertNull(state.actionSuccess)
         assertNull(state.compatibilityData)
         assertNull(state.bestTimeData)
         assertNull(state.costPredictionData)
         assertNull(state.behaviourData)
-        assertNull(state.autoTeamData)
         assertNull(state.trustProfile)
         assertNull(state.moderationData)
-        assertNull(state.meetingPointPrediction)
+        assertNull(state.fuelCalculatorData)
+        assertNull(state.preRideChecklistData)
+        assertNull(state.weatherAdvisorData)
+        assertNull(state.bestSeasonData)
+        assertNull(state.gearAdvisorData)
     }
 
     @Test
@@ -72,9 +76,5 @@ class AiIntelligenceViewModelTest {
         )
         assertEquals("Chennai to Ooty", histItem.rideTitle)
         assertEquals(2, histItem.speedSeries.size)
-
-        val mp = MeetingPointPredictionResponseDto()
-        assertFalse(mp.hasMeetingPoint)
-        assertFalse(mp.groupSplitWarning)
     }
 }

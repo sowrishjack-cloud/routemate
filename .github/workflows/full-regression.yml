@@ -9,9 +9,14 @@ on:
       - '.github/workflows/full-regression.yml'
   pull_request:
 
+concurrency:
+  group: full-regression-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate-excel-and-scripts:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
