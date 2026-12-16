@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="RouteMate Performance Benchmark Suite" tests="4" failures="0" skipped="0" time="0.449">
-  <testcase classname="RouteMate Performance Benchmark Suite" name="PERF-CHK-001: GET /api/health (15 reqs, 5 VUs, p95 &lt; 500ms)" time="0.141" />
-  <testcase classname="RouteMate Performance Benchmark Suite" name="PERF-CHK-002: GET /api/destinations (15 reqs, 5 VUs, p95 &lt; 800ms)" time="0.072" />
-  <testcase classname="RouteMate Performance Benchmark Suite" name="PERF-CHK-003: GET /api/riders (15 reqs, 5 VUs, p95 &lt; 800ms)" time="0.146" />
-  <testcase classname="RouteMate Performance Benchmark Suite" name="PERF-CHK-004: GET /api/teams (15 reqs, 5 VUs, p95 &lt; 800ms)" time="0.089" />
+<testsuite name="RouteMate Performance Benchmark Suite" tests="4" failures="0" skipped="0" time="0.361">
+  <testcase classname="RouteMate Performance Benchmark Suite" name="PERF-CHK-001: GET /api/health (15 reqs, 5 VUs, p95 &lt; 500ms)" time="0.105" />
+  <testcase classname="RouteMate Performance Benchmark Suite" name="PERF-CHK-002: GET /api/destinations (15 reqs, 5 VUs, p95 &lt; 800ms)" time="0.070" />
+  <testcase classname="RouteMate Performance Benchmark Suite" name="PERF-CHK-003: GET /api/riders (15 reqs, 5 VUs, p95 &lt; 800ms)" time="0.108" />
+  <testcase classname="RouteMate Performance Benchmark Suite" name="PERF-CHK-004: GET /api/teams (15 reqs, 5 VUs, p95 &lt; 800ms)" time="0.077" />
 </testsuite>

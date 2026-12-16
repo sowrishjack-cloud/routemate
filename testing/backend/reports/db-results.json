@@ -1,7 +1,7 @@
 {
     "suite": "RouteMate Database Integrity Tests",
-    "executedAt": "2026-12-16T05:22:30+01:00",
-    "durationMs": 3.33,
+    "executedAt": "2026-12-16T06:26:44+01:00",
+    "durationMs": 4.91,
     "total": 6,
     "passed": 6,
     "failed": 0,
@@ -10,42 +10,42 @@
             "id": "DB-001",
             "name": "Verify routemate_db tables count >= 40",
             "status": "Passed",
-            "durationMs": 0.56,
+            "durationMs": 0.61,
             "detail": "Tables present: 43"
         },
         {
             "id": "DB-002",
             "name": "Verify all user passwords are securely hashed (no plaintext)",
             "status": "Passed",
-            "durationMs": 0.5,
+            "durationMs": 0.8,
             "detail": "All 37 user records use secure password hashes"
         },
         {
             "id": "DB-003",
             "name": "Verify no self-connections in rider_connection_requests",
             "status": "Passed",
-            "durationMs": 0.12,
+            "durationMs": 0.28,
             "detail": "0 self-connection rows"
         },
         {
             "id": "DB-004",
             "name": "Verify no self-reviews in rider_reviews",
             "status": "Passed",
-            "durationMs": 0.57,
+            "durationMs": 0.74,
             "detail": "0 self-review rows"
         },
         {
             "id": "DB-005",
             "name": "Verify trip_rider_locations coordinates within valid WGS84 bounds and not (0,0)",
             "status": "Passed",
-            "durationMs": 0.25,
-            "detail": "All 39 trip_rider_locations rows have valid WGS84 bounds"
+            "durationMs": 0.33,
+            "detail": "All 42 trip_rider_locations rows have valid WGS84 bounds"
         },
         {
             "id": "DB-006",
             "name": "Verify popular_destinations table has valid names and images",
             "status": "Passed",
-            "durationMs": 0.25,
+            "durationMs": 0.96,
             "detail": "137 popular_destinations verified"
         }
     ]

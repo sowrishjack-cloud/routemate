@@ -1,4 +1,4 @@
-name: Backend API Testing
+name: Backend API & Pytest Testing
 
 on:
   workflow_dispatch:
@@ -22,24 +22,31 @@ jobs:
         with:
           php-version: '8.2'
           extensions: pdo, pdo_mysql, mbstring, curl
+      - name: Setup Python 3.12 & Pytest
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: PHP Syntax Lint Across Backend
         run: find backend -name "*.php" -print0 | xargs -0 -n1 php -l
-      - name: Validate Backend Test Scripts
+      - name: Validate Backend & Pytest Scripts
         working-directory: testing
         run: |
           node --check backend/api-tests/run_api_tests.mjs
           node --check backend/api-tests/run_destination_routing_tests.mjs
           php -l backend/database-tests/run_db_tests.php
-      - name: Run Live API & Sync Tests (when staging URL secret is configured)
+          python -m py_compile backend/pytest/test_routemate_api.py
+      - name: Run Live Pytest & API Sync Tests (when staging URL secret is configured)
         working-directory: testing
         env:
           API_BASE_URL: ${{ secrets.ROUTEMATE_STAGING_API_URL }}
         run: |
           if [ -n "$API_BASE_URL" ]; then
+            pip install --quiet pytest requests
+            pytest backend/pytest/test_routemate_api.py --junitxml=backend/reports/pytest-junit.xml
             npm ci
             node backend/api-tests/run_api_tests.mjs
           else
-            echo "No ROUTEMATE_STAGING_API_URL secret configured; PHP lint & script validation passed."
+            echo "No ROUTEMATE_STAGING_API_URL secret configured; PHP lint & Pytest syntax checks passed."
           fi
       - name: Upload Backend Test Reports
         if: always()

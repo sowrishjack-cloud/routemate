@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="RouteMate Backend API &amp; Cross-Platform Sync Tests" tests="11" failures="0" skipped="0" time="1.787">
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-001: GET /api/health returns healthy DB status" time="0.059" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-002: POST /api/auth/register creates Rider A &amp; Rider B with hashed passwords" time="0.163" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-003: Duplicate email registration prevented" time="0.065" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-004: Unverified email login blocked until OTP verified, then login succeeds" time="0.337" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-005: GET /api/auth/me &amp; /api/auth/refresh work and exclude password_hash" time="0.061" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-006: POST /api/profile/photo &amp; /api/profile save bike, CC, city, experience without dummy defaults" time="0.131" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-007: GET /api/riders excludes logged-in user and GET /api/destinations returns real records" time="0.099" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="SYNC-001: Cross-Platform Ride Request: Rider A sends -&gt; Rider B incoming -&gt; Rider B accepts -&gt; Connected Partners sync" time="0.112" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="SYNC-002: Cross-Platform Team, Live GPS, Group Chat &amp; Budget Splitter Sync" time="0.417" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="SYNC-003: Cross-Platform Feedback, Sentiment &amp; Distinct Reviewed vs Reviewer Profile Display" time="0.100" />
-  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-008: AI Intelligence 7-Module Endpoints Validate Inputs &amp; Return Real Results" time="0.152" />
+<testsuite name="RouteMate Backend API &amp; Cross-Platform Sync Tests" tests="11" failures="0" skipped="0" time="1.718">
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-001: GET /api/health returns healthy DB status" time="0.055" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-002: POST /api/auth/register creates Rider A &amp; Rider B with hashed passwords" time="0.157" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-003: Duplicate email registration prevented" time="0.062" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-004: Unverified email login blocked until OTP verified, then login succeeds" time="0.343" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-005: GET /api/auth/me &amp; /api/auth/refresh work and exclude password_hash" time="0.054" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-006: POST /api/profile/photo &amp; /api/profile save bike, CC, city, experience without dummy defaults" time="0.082" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-007: GET /api/riders excludes logged-in user and GET /api/destinations returns real records" time="0.082" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="SYNC-001: Cross-Platform Ride Request: Rider A sends -&gt; Rider B incoming -&gt; Rider B accepts -&gt; Connected Partners sync" time="0.116" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="SYNC-002: Cross-Platform Team, Live GPS, Group Chat &amp; Budget Splitter Sync" time="0.396" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="SYNC-003: Cross-Platform Feedback, Sentiment &amp; Distinct Reviewed vs Reviewer Profile Display" time="0.135" />
+  <testcase classname="RouteMate Backend API &amp; Cross-Platform Sync Tests" name="API-008: AI Intelligence 7-Module Endpoints Validate Inputs &amp; Return Real Results" time="0.131" />
 </testsuite>

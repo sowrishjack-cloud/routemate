@@ -1,0 +1,37 @@
+name: Full Regression & Excel Validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'testing/**'
+      - '.github/workflows/full-regression.yml'
+  pull_request:
+
+jobs:
+  validate-excel-and-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install testing Node dependencies & validate 300-case Excel workbook
+        working-directory: testing
+        run: |
+          npm ci
+          node test-cases/validate_300_workbook.mjs
+      - name: Syntax-check Pytest, Appium & Selenium Python suites
+        working-directory: testing
+        run: |
+          python -m py_compile backend/pytest/test_routemate_api.py android/appium/test_routemate_appium.py website/selenium/test_routemate_selenium.py
+      - name: Upload 300-Case Excel Workbook & Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: routemate-300-test-cases
+          path: testing/test-cases/RouteMate_300_Test_Cases.xlsx

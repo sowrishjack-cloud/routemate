@@ -1,7 +1,7 @@
 {
   "suiteName": "RouteMate Performance Benchmark Suite",
-  "executedAt": "2026-12-16T03:33:20.765Z",
-  "durationMs": 449,
+  "executedAt": "2026-12-16T05:26:56.420Z",
+  "durationMs": 361,
   "total": 4,
   "passed": 4,
   "failed": 0,
@@ -15,8 +15,8 @@
         "PERF-001"
       ],
       "status": "Passed",
-      "durationMs": 141,
-      "detail": "n=15, c=5, avg=28.9ms, p95=73.9ms, max=73.9ms, errors=0, avgPayload=203B"
+      "durationMs": 105,
+      "detail": "n=15, c=5, avg=17.0ms, p95=54.5ms, max=54.5ms, errors=0, avgPayload=203B"
     },
     {
       "id": "PERF-CHK-002",
@@ -25,8 +25,8 @@
         "PERF-016"
       ],
       "status": "Passed",
-      "durationMs": 72,
-      "detail": "n=15, c=5, avg=19.5ms, p95=29.8ms, max=29.8ms, errors=0, avgPayload=96451B"
+      "durationMs": 70,
+      "detail": "n=15, c=5, avg=16.1ms, p95=32.2ms, max=32.2ms, errors=0, avgPayload=96451B"
     },
     {
       "id": "PERF-CHK-003",
@@ -35,8 +35,8 @@
         "PERF-021"
       ],
       "status": "Passed",
-      "durationMs": 146,
-      "detail": "n=15, c=5, avg=38.7ms, p95=50.4ms, max=50.4ms, errors=0, avgPayload=8913B"
+      "durationMs": 108,
+      "detail": "n=15, c=5, avg=32.5ms, p95=40.7ms, max=40.7ms, errors=0, avgPayload=8913B"
     },
     {
       "id": "PERF-CHK-004",
@@ -45,8 +45,8 @@
         "PERF-026"
       ],
       "status": "Passed",
-      "durationMs": 89,
-      "detail": "n=15, c=5, avg=20.3ms, p95=37.0ms, max=37.0ms, errors=0, avgPayload=26436B"
+      "durationMs": 77,
+      "detail": "n=15, c=5, avg=16.8ms, p95=32.5ms, max=32.5ms, errors=0, avgPayload=28553B"
     }
   ]
 }

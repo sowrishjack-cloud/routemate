@@ -1,7 +1,7 @@
 ID,MappedTestCases,Name,Status,DurationMs,Detail
-"SEC-CHK-001","SEC-033;SEC-043","Protected endpoints reject unauthenticated requests with HTTP 401","Passed",61,"All 4 tested protected endpoints returned HTTP 401 without token"
-"SEC-CHK-002","SEC-001;SEC-006","Tampered JWT signature is rejected with HTTP 401","Passed",5,"Tampered JWT rejected with HTTP 401"
-"SEC-CHK-003","SEC-081;SEC-086","SQLi probes on /api/auth/login and /api/destinations are neutralized cleanly","Passed",26,"SQLi probes returned safe responses without SQL errors or bypass"
-"SEC-CHK-004","SEC-122;SEC-127","React Website source has zero dangerouslySetInnerHTML or eval() sinks","Passed",12,"Scanned 43 Website source files: 0 unsafe DOM sinks"
-"SEC-CHK-005","SEC-161;SEC-166","Static scan for hardcoded private keys or AWS credentials in app/Website/backend","Passed",128,"0 private keys or AWS access keys hardcoded in source"
-"SEC-CHK-006","SEC-061;SEC-144","Path traversal probe on /uploads/verifications/ returns 401/403/404 without file leak","Passed",3,"Path traversal probe blocked (HTTP 404)"
+"SEC-CHK-001","SEC-033;SEC-043","Protected endpoints reject unauthenticated requests with HTTP 401","Passed",60,"All 4 tested protected endpoints returned HTTP 401 without token"
+"SEC-CHK-002","SEC-001;SEC-006","Tampered JWT signature is rejected with HTTP 401","Passed",6,"Tampered JWT rejected with HTTP 401"
+"SEC-CHK-003","SEC-081;SEC-086","SQLi probes on /api/auth/login and /api/destinations are neutralized cleanly","Passed",24,"SQLi probes returned safe responses without SQL errors or bypass"
+"SEC-CHK-004","SEC-122;SEC-127","React Website source has zero dangerouslySetInnerHTML or eval() sinks","Passed",5,"Scanned 43 Website source files: 0 unsafe DOM sinks"
+"SEC-CHK-005","SEC-161;SEC-166","Static scan for hardcoded private keys or AWS credentials in app/Website/backend","Passed",171,"0 private keys or AWS access keys hardcoded in source"
+"SEC-CHK-006","SEC-061;SEC-144","Path traversal probe on /uploads/verifications/ returns 401/403/404 without file leak","Passed",4,"Path traversal probe blocked (HTTP 404)"

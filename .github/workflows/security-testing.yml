@@ -1,4 +1,4 @@
-name: Security Testing
+name: Security & Vulnerability Testing
 
 on:
   workflow_dispatch:
@@ -6,29 +6,29 @@ on:
     branches: [ main ]
     paths:
       - 'backend/**'
-      - 'Website/**'
       - 'app/**'
       - 'testing/security/**'
       - '.github/workflows/security-testing.yml'
   pull_request:
 
 jobs:
-  sast-and-dependency-audit:
+  vulnerability-and-sast:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Website npm audit (when Website/ is present)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python security tools (detect-secrets, bandit)
+        run: pip install --quiet detect-secrets bandit
+      - name: Run detect-secrets & Bandit SAST on testing/ and backend/
         run: |
-          if [ -d "Website" ] && [ -f "Website/package.json" ]; then
-            cd Website && npm audit --omit=dev --audit-level=high || true
-          else
-            echo "Website/ directory is gitignored in this repo; skipping Website npm audit."
-          fi
-      - name: Validate Security Scanner & Audit Testing Dependencies
+          detect-secrets scan --all-files testing/ > testing/security/reports/detect-secrets.json || true
+          bandit -r testing/ -f json -o testing/security/reports/bandit-results.json || true
+      - name: Validate Security Audit Runner & Audit Dependencies
         working-directory: testing
         run: |
           node --check security/scanners/run_security_audit.mjs
@@ -47,9 +47,9 @@ jobs:
           severity: 'CRITICAL,HIGH'
           format: 'sarif'
           output: 'testing/security/reports/trivy-results.sarif'
-      - name: Upload Security Reports
+      - name: Upload Vulnerability Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: security-test-reports
+          name: vulnerability-test-reports
           path: testing/security/reports/

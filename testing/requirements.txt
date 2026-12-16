@@ -1,0 +1,8 @@
+pytest>=8.0.0
+requests>=2.31.0
+Appium-Python-Client>=4.0.0
+selenium>=4.20.0
+openpyxl>=3.1.2
+detect-secrets>=1.5.0
+bandit>=1.7.8
+mobsfscan>=0.4.0

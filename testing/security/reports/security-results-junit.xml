@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="RouteMate Security Audit Suite" tests="6" failures="0" skipped="0" time="0.236">
-  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-001: Protected endpoints reject unauthenticated requests with HTTP 401" time="0.061" />
-  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-002: Tampered JWT signature is rejected with HTTP 401" time="0.005" />
-  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-003: SQLi probes on /api/auth/login and /api/destinations are neutralized cleanly" time="0.026" />
-  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-004: React Website source has zero dangerouslySetInnerHTML or eval() sinks" time="0.012" />
-  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-005: Static scan for hardcoded private keys or AWS credentials in app/Website/backend" time="0.128" />
-  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-006: Path traversal probe on /uploads/verifications/ returns 401/403/404 without file leak" time="0.003" />
+<testsuite name="RouteMate Security Audit Suite" tests="6" failures="0" skipped="0" time="0.271">
+  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-001: Protected endpoints reject unauthenticated requests with HTTP 401" time="0.060" />
+  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-002: Tampered JWT signature is rejected with HTTP 401" time="0.006" />
+  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-003: SQLi probes on /api/auth/login and /api/destinations are neutralized cleanly" time="0.024" />
+  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-004: React Website source has zero dangerouslySetInnerHTML or eval() sinks" time="0.005" />
+  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-005: Static scan for hardcoded private keys or AWS credentials in app/Website/backend" time="0.171" />
+  <testcase classname="RouteMate Security Audit Suite" name="SEC-CHK-006: Path traversal probe on /uploads/verifications/ returns 401/403/404 without file leak" time="0.004" />
 </testsuite>

@@ -1,7 +1,7 @@
 {
   "suiteName": "RouteMate Security Audit Suite",
-  "executedAt": "2026-12-16T03:33:19.992Z",
-  "durationMs": 236,
+  "executedAt": "2026-12-16T05:26:55.754Z",
+  "durationMs": 271,
   "total": 6,
   "passed": 6,
   "failed": 0,
@@ -16,7 +16,7 @@
         "SEC-043"
       ],
       "status": "Passed",
-      "durationMs": 61,
+      "durationMs": 60,
       "detail": "All 4 tested protected endpoints returned HTTP 401 without token"
     },
     {
@@ -27,7 +27,7 @@
         "SEC-006"
       ],
       "status": "Passed",
-      "durationMs": 5,
+      "durationMs": 6,
       "detail": "Tampered JWT rejected with HTTP 401"
     },
     {
@@ -38,7 +38,7 @@
         "SEC-086"
       ],
       "status": "Passed",
-      "durationMs": 26,
+      "durationMs": 24,
       "detail": "SQLi probes returned safe responses without SQL errors or bypass"
     },
     {
@@ -49,7 +49,7 @@
         "SEC-127"
       ],
       "status": "Passed",
-      "durationMs": 12,
+      "durationMs": 5,
       "detail": "Scanned 43 Website source files: 0 unsafe DOM sinks"
     },
     {
@@ -60,7 +60,7 @@
         "SEC-166"
       ],
       "status": "Passed",
-      "durationMs": 128,
+      "durationMs": 171,
       "detail": "0 private keys or AWS access keys hardcoded in source"
     },
     {
@@ -71,7 +71,7 @@
         "SEC-144"
       ],
       "status": "Passed",
-      "durationMs": 3,
+      "durationMs": 4,
       "detail": "Path traversal probe blocked (HTTP 404)"
     }
   ]
