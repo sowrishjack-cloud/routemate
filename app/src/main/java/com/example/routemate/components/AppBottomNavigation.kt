@@ -1,4 +1,4 @@
-package com.example.routemate.components
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        package com.example.routemate.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -38,10 +40,18 @@ import androidx.compose.ui.unit.sp
 // --- Premium Black & White Theme Colors ---
 private val NavMatteBlack = Color(0xFF111111)
 private val NavActiveWhite = Color(0xFFFFFFFF)
-private val NavActiveBlack = Color(0xFF000000)
 private val NavInactiveWhite = Color(0xFFFFFFFF)
 private val NavInactiveGrey = Color(0xFFBDBDBD)
 private val NavBorderColor = Color(0xFF222222)
+private val NavTealGradient = Brush.linearGradient(
+    colors = listOf(
+        Color(0xFF16D9E8),
+        Color(0xFF079BB5),
+        Color(0xFF064B68)
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite
+)
 
 @Composable
 fun AppBottomNavigation(
@@ -99,16 +109,9 @@ fun AppBottomNavigation(
                 tabs.forEachIndexed { index, tab ->
                     val isSelected = activeIndex == index
 
-                    // Smooth capsule background transition: Pure White (#FFFFFF) when active, Transparent when inactive
-                    val capsuleBg by animateColorAsState(
-                        targetValue = if (isSelected) NavActiveWhite else Color.Transparent,
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                        label = "capsuleBg"
-                    )
-
-                    // Smooth icon tint transition: Pure Black (#000000) when active, Pure White (#FFFFFF) when inactive
+                    // Smooth icon tint transition: Pure White (#FFFFFF) on teal-blue gradient when active and inactive
                     val iconTint by animateColorAsState(
-                        targetValue = if (isSelected) NavActiveBlack else NavInactiveWhite,
+                        targetValue = if (isSelected) NavActiveWhite else NavInactiveWhite,
                         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                         label = "iconTint"
                     )
@@ -151,11 +154,29 @@ fun AppBottomNavigation(
                             }
                             .padding(vertical = 3.dp)
                     ) {
-                        // White rounded capsule behind the selected icon
+                        // Diagonal teal-blue gradient capsule behind the selected icon
                         Box(
                             modifier = Modifier
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.shadow(
+                                            elevation = 8.dp,
+                                            shape = RoundedCornerShape(18.dp),
+                                            ambientColor = Color(0xFF16D9E8).copy(alpha = 0.5f),
+                                            spotColor = Color(0xFF16D9E8).copy(alpha = 0.6f)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(capsuleBg)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.background(NavTealGradient)
+                                    } else {
+                                        Modifier.background(Color.Transparent)
+                                    }
+                                )
                                 .padding(horizontal = capsuleHorizontalPadding, vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {

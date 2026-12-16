@@ -7,15 +7,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.SupervisorAccount
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.TwoWheeler
+import androidx.compose.material.icons.filled.WbCloudy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -151,22 +162,34 @@ fun LearnScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             ) {
-                                Text(
-                                    resource.safeIcon,
-                                    fontSize = 20.sp
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isDark) Color(0xFF123B46) else IceBlue),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = learnCategoryIcon(resource.safeCategory, resource.safeTitle),
+                                        contentDescription = null,
+                                        tint = if (isDark) Cyan else OceanBlue,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                                 Text(
                                     resource.safeTitle,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isDark) DarkTextPrimary else DeepNavy
+                                    lineHeight = 20.sp,
+                                    color = if (isDark) DarkTextPrimary else DeepNavy,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
 
@@ -238,7 +261,7 @@ fun LearnScreen(
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            "Completed ✓",
+                                            "Completed",
                                             color = Color(0xFF2E7D32),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
@@ -285,5 +308,20 @@ fun LearnScreen(
         }
 
         Spacer(Modifier.height(10.dp))
+    }
+}
+
+private fun learnCategoryIcon(category: String, title: String): ImageVector {
+    val combined = "${category.lowercase()} ${title.lowercase()}"
+    return when {
+        combined.contains("mentor") -> Icons.Default.SupervisorAccount
+        combined.contains("maintenance") || combined.contains("checklist") -> Icons.Default.Build
+        combined.contains("safety") -> Icons.Default.HealthAndSafety
+        combined.contains("emergency") -> Icons.Default.MedicalServices
+        combined.contains("weather") || combined.contains("monsoon") -> Icons.Default.WbCloudy
+        combined.contains("planning") || combined.contains("touring") || combined.contains("route") -> Icons.Default.Explore
+        combined.contains("group") -> Icons.Default.Groups
+        combined.contains("guide") -> Icons.Default.MenuBook
+        else -> Icons.Default.TwoWheeler
     }
 }

@@ -50,12 +50,9 @@ fun AiIntelligenceDashboardScreen(
         topBar = {
             AiModuleTopBar(
                 title = "RouteMate AI Intelligence",
-                subtitle = "Data-driven matching, forecasting & riding safety",
+                subtitle = "Your smart riding companion for safer and smarter journeys.",
                 onBack = onBack,
                 actions = {
-                    IconButton(onClick = onOpenSavedPlans) {
-                        Icon(Icons.Default.BookmarkBorder, contentDescription = "Saved Trip Plans", tint = Color.White)
-                    }
                     IconButton(onClick = { viewModel.loadDashboardSummary(userId) }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh AI", tint = Color.White)
                     }
@@ -101,7 +98,7 @@ fun AiIntelligenceDashboardScreen(
                         }
 
                         Text(
-                            "Replaced chat interface with 7 purpose-built intelligence tools backed by real RouteMate rider, trip, GPS, and Open-Meteo data.",
+                            "Your smart riding companion for safer and smarter journeys.",
                             color = Color(0xFFCFDDF2),
                             fontSize = 12.sp,
                             lineHeight = 17.sp
@@ -117,26 +114,15 @@ fun AiIntelligenceDashboardScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             MetricMiniTile(
-                                label = "Behaviour Score",
-                                value = state.behaviourData?.overallScore?.let { "$it/100" } ?: "Need GPS",
-                                modifier = Modifier.weight(1f)
-                            )
-                            MetricMiniTile(
                                 label = "Matches Ready",
                                 value = "${state.compatibilityData?.matches?.size ?: 0}",
                                 modifier = Modifier.weight(1f)
                             )
-                        }
-
-                        Button(
-                            onClick = onOpenStructuredTripPlanner,
-                            colors = ButtonDefaults.buttonColors(containerColor = AiPalette.CyanAccent, contentColor = Color(0xFF101D40)),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Route, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Open Structured Route & Budget Planner", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            MetricMiniTile(
+                                label = "AI Tools",
+                                value = "${AiIntelligenceModule.entries.size}",
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -250,21 +236,21 @@ private fun MetricMiniTile(label: String, value: String, modifier: Modifier = Mo
 }
 
 private fun moduleIcon(m: AiIntelligenceModule): ImageVector = when (m) {
+    AiIntelligenceModule.FUEL_CALCULATOR -> Icons.Default.LocalGasStation
+    AiIntelligenceModule.PRE_RIDE_CHECKLIST -> Icons.Default.Checklist
+    AiIntelligenceModule.WEATHER_ADVISOR -> Icons.Default.WbSunny
     AiIntelligenceModule.TRIP_COST_PREDICTOR -> Icons.Default.CurrencyRupee
-    AiIntelligenceModule.RIDING_BEHAVIOUR -> Icons.Default.Speed
-    AiIntelligenceModule.RIDER_MATCHING -> Icons.Default.Hub
-    AiIntelligenceModule.RIDER_SAFETY_ADVISOR -> Icons.Default.VerifiedUser
-    AiIntelligenceModule.BEST_TIME_TO_RIDE -> Icons.Default.WbSunny
-    AiIntelligenceModule.WEATHER_AWARE_PLANNING -> Icons.Default.CloudQueue
-    AiIntelligenceModule.SMART_REST_STOPS -> Icons.Default.LocalCafe
+    AiIntelligenceModule.RIDER_TRUST_COMPATIBILITY -> Icons.Default.Hub
+    AiIntelligenceModule.BEST_SEASON_TO_TRAVEL -> Icons.Default.CalendarMonth
+    AiIntelligenceModule.RIDING_GEAR_ADVISOR -> Icons.Default.Shield
 }
 
 private fun moduleColor(m: AiIntelligenceModule): Color = when (m) {
+    AiIntelligenceModule.FUEL_CALCULATOR -> Color(0xFF0EA5E9)
+    AiIntelligenceModule.PRE_RIDE_CHECKLIST -> Color(0xFF0D9488)
+    AiIntelligenceModule.WEATHER_ADVISOR -> Color(0xFF0284C7)
     AiIntelligenceModule.TRIP_COST_PREDICTOR -> Color(0xFF168568)
-    AiIntelligenceModule.RIDING_BEHAVIOUR -> Color(0xFF7C3AED)
-    AiIntelligenceModule.RIDER_MATCHING -> Color(0xFF1764C0)
-    AiIntelligenceModule.RIDER_SAFETY_ADVISOR -> Color(0xFFE65100)
-    AiIntelligenceModule.BEST_TIME_TO_RIDE -> Color(0xFF0284C7)
-    AiIntelligenceModule.WEATHER_AWARE_PLANNING -> Color(0xFF2563EB)
-    AiIntelligenceModule.SMART_REST_STOPS -> Color(0xFF0D9488)
+    AiIntelligenceModule.RIDER_TRUST_COMPATIBILITY -> Color(0xFF1764C0)
+    AiIntelligenceModule.BEST_SEASON_TO_TRAVEL -> Color(0xFFD97706)
+    AiIntelligenceModule.RIDING_GEAR_ADVISOR -> Color(0xFFE65100)
 }

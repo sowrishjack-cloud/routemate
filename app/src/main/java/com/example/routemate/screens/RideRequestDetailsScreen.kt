@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.routemate.components.RiderAvatar
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.ui.theme.*
 import com.example.routemate.viewmodel.RideRequestViewModel
@@ -136,7 +137,7 @@ fun RideRequestDetailsScreen(
         },
         containerColor = if (isDark) DarkBackground else IceBlue
     ) { innerPadding ->
-        if (uiState.isLoadingDetails || details == null) {
+        if (uiState.isLoadingDetails && details == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -144,6 +145,28 @@ fun RideRequestDetailsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(color = Cyan)
+            }
+        } else if (details == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(44.dp))
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = uiState.errorMessage ?: "Unable to load rider profile details.",
+                    color = if (isDark) DarkTextPrimary else DeepNavy,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { viewModel.loadRequestDetails(requestId) }) {
+                    Text("Retry")
+                }
             }
         } else {
             val sender = details.sender
@@ -172,24 +195,12 @@ fun RideRequestDetailsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(60.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364))
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    (sender.name ?: "Rider").take(2).uppercase(),
-                                    color = Cyan,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 20.sp
-                                )
-                            }
+                            RiderAvatar(
+                                name = sender.name,
+                                avatarUrl = sender.avatarUrl,
+                                size = 60.dp,
+                                borderColor = if (isDark) Cyan else OceanBlue
+                            )
 
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(
@@ -231,11 +242,26 @@ fun RideRequestDetailsScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        "${sender.rating} (${sender.review_count} reviews)",
+                                        "${sender.rating} (${sender.reviewCount} reviews)",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isDark) DarkTextPrimary else DeepNavy
                                     )
+                                    if (sender.trustScore != null) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = AccentGreen.copy(alpha = 0.15f)
+                                        ) {
+                                            Text(
+                                                text = "${sender.trustScore.toInt()}% Trust",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AccentGreen,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

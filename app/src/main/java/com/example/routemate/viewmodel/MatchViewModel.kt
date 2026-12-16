@@ -39,6 +39,18 @@ class MatchViewModel(
 
     init {
         loadRiders()
+        com.example.routemate.data.remote.SessionManager.getInstanceOrNull()?.let { sm ->
+            viewModelScope.launch {
+                var lastUserId = sm.getUserId()
+                sm.userIdFlow.collect { newUserId ->
+                    if (newUserId != lastUserId) {
+                        lastUserId = newUserId
+                        _uiState.value = MatchUiState(isLoading = true)
+                        loadRiders()
+                    }
+                }
+            }
+        }
     }
 
     fun loadRiders() {

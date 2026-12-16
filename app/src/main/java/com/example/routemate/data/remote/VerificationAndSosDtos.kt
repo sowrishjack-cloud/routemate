@@ -120,6 +120,20 @@ data class AdminRejectRequest(
 // RATINGS & REVIEWS DTOs
 // ==========================================
 
+data class ReviewedRiderProfileDto(
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("full_name") val fullName: String? = null,
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("is_verified") val isVerified: Boolean = false,
+    @SerializedName("motorcycle") val motorcycle: String? = null,
+    @SerializedName("motorcycle_cc") val motorcycleCc: Int? = null,
+    @SerializedName("location") val location: String? = null,
+    @SerializedName("experience") val experience: String? = null,
+    @SerializedName("trust_score") val trustScore: Double? = null,
+    @SerializedName("trust_label") val trustLabel: String? = null,
+    @SerializedName("has_sufficient_feedback") val hasSufficientFeedback: Boolean = false
+)
+
 data class RiderReviewDto(
     @SerializedName("id") val id: Int,
     @SerializedName("reviewer_id") val reviewerId: Int,
@@ -128,12 +142,15 @@ data class RiderReviewDto(
     @SerializedName("reviewer_is_verified") val reviewerIsVerified: Boolean = false,
     @SerializedName("rating") val rating: Double,
     @SerializedName("review_text") val reviewText: String = "",
+    @SerializedName("sentiment") val sentiment: String? = null,
+    @SerializedName("feedback_type") val feedbackType: String? = null,
     @SerializedName("trip_reference") val tripReference: String = "RouteMate Ride",
     @SerializedName("created_at") val createdAt: String
 )
 
 data class ReviewsListResponseDto(
     @SerializedName("user_id") val userId: Int,
+    @SerializedName("rider_profile") val riderProfile: ReviewedRiderProfileDto? = null,
     @SerializedName("reviews_count") val reviewsCount: Int,
     @SerializedName("reviews") val reviews: List<RiderReviewDto> = emptyList()
 )
@@ -142,7 +159,9 @@ data class RatingSummaryDto(
     @SerializedName("user_id") val userId: Int,
     @SerializedName("average_rating") val averageRating: Double = 0.0,
     @SerializedName("total_reviews") val totalReviews: Int = 0,
-    @SerializedName("breakdown") val breakdown: Map<String, Int> = emptyMap()
+    @SerializedName("breakdown") val breakdown: Map<String, Int> = emptyMap(),
+    @SerializedName("trust_score") val trustScore: Double? = null,
+    @SerializedName("trust_label") val trustLabel: String? = null
 )
 
 data class CreateReviewRequest(

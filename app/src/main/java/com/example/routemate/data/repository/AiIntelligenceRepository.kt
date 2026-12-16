@@ -25,13 +25,23 @@ class AiIntelligenceRepository {
     suspend fun getLearnedCompatibility(
         destination: String? = null,
         travelDate: String? = null,
-        budget: Double? = null
+        budget: Double? = null,
+        experience: String? = null,
+        ridingStyle: String? = null,
+        ridingPace: String? = null,
+        motorcycleCc: Int? = null,
+        additionalPreferences: String? = null
     ): Result<LearnedCompatibilityResponseDto> {
         return try {
             val res = RetrofitClient.getApiService().getAiCompatibility(
                 destination = destination?.takeIf { it.isNotBlank() },
                 travelDate = travelDate?.takeIf { it.isNotBlank() },
-                budget = budget
+                budget = budget,
+                experience = experience?.takeIf { it.isNotBlank() },
+                ridingStyle = ridingStyle?.takeIf { it.isNotBlank() },
+                ridingPace = ridingPace?.takeIf { it.isNotBlank() },
+                motorcycleCc = motorcycleCc?.takeIf { it > 0 },
+                additionalPreferences = additionalPreferences?.takeIf { it.isNotBlank() }
             )
             if (res.isSuccess && res.data != null) {
                 NetworkStateHolder.markOnline()
@@ -287,6 +297,110 @@ class AiIntelligenceRepository {
             else Result.failure(Exception(res.message ?: "Action failed"))
         } catch (e: Exception) {
             Result.failure(parseHttpError(e, "Failed to update profile flag"))
+        }
+    }
+
+    suspend fun calculateFuel(
+        startLocation: String,
+        destination: String,
+        distanceKm: Double?,
+        motorcycleModel: String,
+        mileageKmPerL: Double,
+        petrolPrice: Double,
+        riders: Int
+    ): Result<FuelCalculatorResponseDto> {
+        return try {
+            val body = mutableMapOf<String, Any>(
+                "start_location" to startLocation,
+                "destination" to destination,
+                "motorcycle_model" to motorcycleModel,
+                "mileage_km_per_l" to mileageKmPerL,
+                "petrol_price" to petrolPrice,
+                "riders" to riders
+            )
+            if (distanceKm != null && distanceKm > 0) {
+                body["distance_km"] = distanceKm
+            }
+            val res = RetrofitClient.getApiService().calculateFuel(body)
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Fuel calculation failed"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Failed to calculate fuel"))
+        }
+    }
+
+    suspend fun getPreRideChecklist(): Result<PreRideChecklistResponseDto> {
+        return try {
+            val res = RetrofitClient.getApiService().getPreRideChecklist()
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Failed to load checklist"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Failed to load pre-ride checklist"))
+        }
+    }
+
+    suspend fun savePreRideChecklist(checkedIds: List<String>): Result<PreRideChecklistResponseDto> {
+        return try {
+            val res = RetrofitClient.getApiService().savePreRideChecklist(mapOf("checked_ids" to checkedIds))
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Failed to save checklist"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Failed to save pre-ride checklist"))
+        }
+    }
+
+    suspend fun getWeatherAdvisor(
+        startLocation: String?,
+        destination: String,
+        travelDate: String?,
+        departureTime: String?
+    ): Result<WeatherAdvisorResponseDto> {
+        return try {
+            val res = RetrofitClient.getApiService().getWeatherAdvisor(startLocation, destination, travelDate, departureTime)
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Weather advisor failed"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Failed to load weather advisor"))
+        }
+    }
+
+    suspend fun getBestSeason(
+        destination: String,
+        preferredMonth: String?,
+        durationDays: Int?,
+        startLocation: String?
+    ): Result<BestSeasonResponseDto> {
+        return try {
+            val res = RetrofitClient.getApiService().getBestSeason(destination, preferredMonth, durationDays, startLocation)
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Best season analysis failed"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Failed to analyze best season"))
+        }
+    }
+
+    suspend fun getGearAdvisor(
+        destination: String,
+        travelMonth: String,
+        durationDays: Int,
+        terrain: String,
+        expectedWeather: String,
+        ridingExperience: String
+    ): Result<GearAdvisorResponseDto> {
+        return try {
+            val body = mapOf<String, Any>(
+                "destination" to destination,
+                "travel_month" to travelMonth,
+                "duration_days" to durationDays,
+                "terrain" to terrain,
+                "expected_weather" to expectedWeather,
+                "riding_experience" to ridingExperience
+            )
+            val res = RetrofitClient.getApiService().getGearAdvisor(body)
+            if (res.isSuccess && res.data != null) Result.success(res.data)
+            else Result.failure(Exception(res.message ?: "Gear advisor failed"))
+        } catch (e: Exception) {
+            Result.failure(parseHttpError(e, "Failed to load gear recommendations"))
         }
     }
 

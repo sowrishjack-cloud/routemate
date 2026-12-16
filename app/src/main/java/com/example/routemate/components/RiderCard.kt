@@ -167,52 +167,110 @@ fun RiderCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                rider.name ?: "Rider",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = if (isDark) DarkTextPrimary else DeepNavy
-                            )
-                            if (rider.isVerified) {
-                                Icon(
-                                    imageVector = Icons.Default.Verified,
-                                    contentDescription = "Verified Rider",
-                                    tint = if (isDark) Cyan else OceanBlue,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            "Experience: ${rider.level ?: "Moderate"}",
-                            fontSize = 12.sp,
-                            color = if (isDark) DarkTextSecondary else Color.Gray
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RiderAvatar(
+                            name = rider.name,
+                            avatarUrl = rider.avatarUrl,
+                            size = 42.dp,
+                            borderColor = if (isDark) Cyan.copy(alpha = 0.5f) else OceanBlue.copy(alpha = 0.35f)
                         )
-                        rider.trustScore?.let { ts ->
-                            val tagStr = if (rider.trustTags.isNotEmpty()) " • ${rider.trustTags.first()}" else ""
-                            Surface(
-                                color = if (ts >= 75) Color(0xFF168568).copy(alpha = 0.14f) else Color(0xFFD97706).copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier.padding(top = 4.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "Trust $ts/100$tagStr",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (ts >= 75) Color(0xFF168568) else Color(0xFFD97706),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    rider.name ?: "Rider",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    color = if (isDark) DarkTextPrimary else DeepNavy,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
+                                if (rider.isVerified) {
+                                    Icon(
+                                        imageVector = Icons.Default.Verified,
+                                        contentDescription = "Verified Rider",
+                                        tint = if (isDark) Cyan else OceanBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            val bikeText = buildString {
+                                if (!rider.motorcycleBrandModel.isNullOrBlank()) {
+                                    append(rider.motorcycleBrandModel)
+                                    if (rider.motorcycleCc != null && rider.motorcycleCc > 0) {
+                                        append(" (${rider.motorcycleCc}cc)")
+                                    }
+                                    append(" • ")
+                                }
+                                append(rider.level ?: "Moderate")
+                            }
+                            Text(
+                                bikeText,
+                                fontSize = 12.sp,
+                                color = if (isDark) DarkTextSecondary else Color.Gray,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                rider.compatibilityScore?.let { cs ->
+                                    Surface(
+                                        color = Color(0xFF168568).copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text(
+                                            text = "$cs% Match",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF168568),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                rider.trustScore?.let { ts ->
+                                    val tagStr = if (rider.trustTags.isNotEmpty()) " • ${rider.trustTags.first()}" else ""
+                                    Surface(
+                                        color = if (ts >= 75) Color(0xFF168568).copy(alpha = 0.14f) else Color(0xFFD97706).copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text(
+                                            text = "Trust $ts/100$tagStr",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (ts >= 75) Color(0xFF168568) else Color(0xFFD97706),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
-                    Text(
-                        "₹${rider.budget}",
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        color = if (isDark) Cyan else OceanBlue
-                    )
+                    if (rider.budget > 0) {
+                        val formattedBudget = java.text.NumberFormat.getNumberInstance(java.util.Locale("en", "IN")).format(rider.budget)
+                        Text(
+                            "₹$formattedBudget",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
+                            color = if (isDark) Cyan else OceanBlue
+                        )
+                    } else {
+                        Text(
+                            "Budget not specified",
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            color = if (isDark) DarkTextSecondary else Color.Gray
+                        )
+                    }
                 }
 
                 Text(

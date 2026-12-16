@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.routemate.components.RiderAvatar
 import com.example.routemate.data.remote.RideRequestItemDto
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.ui.theme.*
@@ -580,24 +581,12 @@ private fun DetailedIncomingRequestCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364))
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = sender?.name?.take(2)?.uppercase() ?: "RM",
-                            color = Cyan,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        )
-                    }
+                    RiderAvatar(
+                        name = sender?.name,
+                        avatarUrl = sender?.avatarUrl,
+                        size = 48.dp,
+                        borderColor = if (isDark) Cyan else OceanBlue
+                    )
 
                     Column(
                         modifier = Modifier.weight(1f),

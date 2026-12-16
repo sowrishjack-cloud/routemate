@@ -112,6 +112,21 @@ class ProfileViewModel(
 
     init {
         loadProfileFromBackend()
+        SessionManager.getInstanceOrNull()?.let { sm ->
+            viewModelScope.launch {
+                var lastUserId = sm.getUserId()
+                sm.userIdFlow.collect { newUserId ->
+                    if (newUserId != lastUserId) {
+                        lastUserId = newUserId
+                        _uiState.value = ProfileState()
+                        backupState = ProfileState()
+                        if (newUserId > 0) {
+                            loadProfileFromBackend()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun loadProfileFromBackend() {

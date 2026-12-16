@@ -67,6 +67,7 @@ fun ProfileScreen(
     emergencyViewModel: EmergencyViewModel = viewModel(),
     onOpenVerification: () -> Unit = {},
     onOpenReviews: (userId: Int, userName: String) -> Unit = { _, _ -> },
+    onOpenRiderFeedback: () -> Unit = {},
     onOpenEmergencySos: () -> Unit = {},
     onOpenEmergencyHistory: () -> Unit = {},
     onCompleteProfileClick: () -> Unit = {}
@@ -86,6 +87,7 @@ fun ProfileScreen(
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var showAddContactDialog by remember { mutableStateOf(false) }
     var editingContact by remember { mutableStateOf<com.example.routemate.data.remote.EmergencyContactDto?>(null) }
+    var trustSummary by remember { mutableStateOf<com.example.routemate.data.remote.RiderTrustSummaryDto?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadProfileFromBackend()
@@ -93,6 +95,10 @@ fun ProfileScreen(
         emergencyViewModel.loadContacts()
         if (currentUserId > 0) {
             reviewsViewModel.loadRiderReviews(currentUserId, showLoader = false)
+            try {
+                val tRes = com.example.routemate.data.remote.RetrofitClient.getApiService().getRiderTrustRating(currentUserId)
+                if (tRes.isSuccess) trustSummary = tRes.data
+            } catch (_: Exception) {}
         }
     }
 
@@ -850,6 +856,65 @@ fun ProfileScreen(
                     Spacer(Modifier.width(4.dp))
                     Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, contentDescription = null, tint = OceanBlue, modifier = Modifier.size(10.dp))
                 }
+            }
+        }
+
+        // Rider Trust Profile Summary Card
+        SectionCard(title = "Rider Trust Profile") {
+            val ts = trustSummary
+            if (ts == null || !ts.hasSufficientFeedback || ts.trustScore == null) {
+                Text(
+                    text = "Not enough feedback yet.",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDark) DarkTextSecondary else Color.Gray
+                )
+                Text(
+                    text = "Total reviews: ${ts?.feedbackCount ?: 0} • Complete group trips and receive partner feedback to build your trust score.",
+                    fontSize = 12.sp,
+                    color = if (isDark) DarkTextSecondary else Color.Gray
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "${ts.trustScore}/100",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isDark) Cyan else OceanBlue
+                        )
+                        Text(
+                            text = ts.trustLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF10B981)
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Total reviews: ${ts.feedbackCount}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DeepNavy)
+                        Text(
+                            "Positive: ${ts.positiveCount} • Neutral: ${ts.neutralCount} • Negative: ${ts.negativeCount}",
+                            fontSize = 11.sp,
+                            color = if (isDark) DarkTextSecondary else Color.Gray
+                        )
+                        if (ts.safetyScore != null) {
+                            Text("Safety Feedback: ${ts.safetyScore}%", fontSize = 11.sp, color = OceanBlue, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenRiderFeedback,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, if (isDark) Cyan else OceanBlue)
+            ) {
+                Text("Open Rider Feedback", color = if (isDark) Cyan else OceanBlue, fontWeight = FontWeight.Bold)
             }
         }
 

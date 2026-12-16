@@ -19,7 +19,12 @@ data class UpdateRiderLocationRequest(
 data class LiveRiderLocationDto(
     @SerializedName("user_id") val userId: Int,
     @SerializedName("user_name") val userName: String,
-    @SerializedName("user_avatar") val userAvatar: String? = "ic_avatar_1",
+    @SerializedName("user_avatar") val userAvatar: String? = null,
+    @SerializedName("motorcycle") val motorcycle: String? = null,
+    @SerializedName("motorcycle_cc") val motorcycleCc: Int? = null,
+    @SerializedName("city_state") val cityState: String? = null,
+    @SerializedName("is_verified") val isVerified: Boolean = false,
+    @SerializedName("membership_status") val membershipStatus: String? = null,
     @SerializedName("latitude") val latitude: Double,
     @SerializedName("longitude") val longitude: Double,
     @SerializedName("speed") val speed: Float = 0f,

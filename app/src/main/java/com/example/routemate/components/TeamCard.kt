@@ -2,7 +2,10 @@ package com.example.routemate.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -107,10 +110,13 @@ fun TeamCard(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            team.name ?: "Riding Crew",
+                            text = team.name ?: "Riding Crew",
                             color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (team.leaderIsVerified) {
                             Icon(
@@ -140,24 +146,128 @@ fun TeamCard(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (team.leaderName.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RiderAvatar(
+                            name = team.leaderName,
+                            avatarUrl = team.leaderAvatar,
+                            size = 36.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = team.leaderName,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) DarkTextPrimary else DeepNavy
+                                )
+                                Surface(
+                                    color = if (isDark) Cyan.copy(alpha = 0.18f) else OceanBlue.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "HOST",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isDark) Cyan else OceanBlue,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (team.leaderIsVerified) {
+                                    Icon(
+                                        imageVector = Icons.Default.Verified,
+                                        contentDescription = "Verified Host",
+                                        tint = if (isDark) Cyan else OceanBlue,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Joined Team Members (excluding Host)
+                var selectedMemberName by remember(team.id) { mutableStateOf<String?>(null) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Team Members (${team.members}/${team.target})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isDark) DarkTextSecondary else Color.Gray
+                    )
+                    if (team.joinedMembers.isEmpty()) {
+                        Text(
+                            text = "No other riders joined yet",
+                            fontSize = 11.sp,
+                            color = if (isDark) DarkTextSecondary.copy(alpha = 0.7f) else Color.Gray
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            team.joinedMembers.forEach { member ->
+                                Box(
+                                    modifier = Modifier.clickable {
+                                        selectedMemberName = if (selectedMemberName == member.fullName) null else member.fullName
+                                    }
+                                ) {
+                                    RiderAvatar(
+                                        name = member.fullName,
+                                        avatarUrl = member.avatarUrl,
+                                        size = 28.dp
+                                    )
+                                }
+                            }
+                        }
+                        if (selectedMemberName != null) {
+                            Text(
+                                text = "Joined Member: $selectedMemberName",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isDark) Cyan else OceanBlue
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "${team.members} / ${team.target} Riders Joined",
+                        "${team.members} / ${team.target} Riders • ${team.availableSeats} spots left",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         color = AccentGreen
                     )
 
-                    Text(
-                        "₹${team.budget}",
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        color = if (isDark) Cyan else OceanBlue
-                    )
+                    if (team.budget > 0) {
+                        val formattedBudget = java.text.NumberFormat.getNumberInstance(java.util.Locale("en", "IN")).format(team.budget)
+                        Text(
+                            "₹$formattedBudget",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
+                            color = if (isDark) Cyan else OceanBlue
+                        )
+                    } else {
+                        Text(
+                            "Budget not specified",
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            color = if (isDark) DarkTextSecondary else Color.Gray
+                        )
+                    }
                 }
 
                 Text(
@@ -173,12 +283,20 @@ fun TeamCard(
                 ) {
                     OutlinedButton(
                         onClick = { onViewDetails(team) },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        border = BorderStroke(1.dp, if (isDark) Cyan else DeepNavy),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        border = BorderStroke(1.dp, if (isDark) Cyan else Color(0xFF087BCE)),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("View Team", color = if (isDark) Cyan else DeepNavy, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "View Team",
+                            color = if (isDark) Cyan else Color(0xFF087BCE),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
 
                     Button(
@@ -186,14 +304,16 @@ fun TeamCard(
                             onJoinTeam?.invoke(team)
                         },
                         enabled = !isJoinLoading && !isOwnTeam && !isMember && !isRequested && team.members < team.target,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = when {
                                 isMember -> AccentGreen
                                 isRequested -> AccentGreen
                                 isOwnTeam -> Color(0xFF475569)
-                                else -> if (isDark) Cyan else OceanBlue
+                                else -> if (isDark) Cyan else Color(0xFF079BB5)
                             },
                             contentColor = if (isMember || isRequested || isOwnTeam) Color.White else (if (isDark) DeepNavy else Color.White)
                         ),
@@ -219,13 +339,14 @@ fun TeamCard(
                             Text(
                                 when {
                                     isOwnTeam -> "Your Team"
-                                    isMember -> "Joined ✓"
+                                    isMember -> "Joined"
                                     team.members >= team.target -> "Full"
                                     isRequested -> "Requested"
                                     else -> "Join Team"
                                 },
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -234,14 +355,14 @@ fun TeamCard(
                         IconButton(
                             onClick = { onOpenChat(team) },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isDark) DarkBackground else IceBlue)
+                                .background(if (isDark) DarkBackground else Color(0xFFEAF3FF))
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Chat,
                                 contentDescription = "Team Chat",
-                                tint = if (isDark) Cyan else OceanBlue,
+                                tint = if (isDark) Cyan else Color(0xFF087BCE),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -251,14 +372,14 @@ fun TeamCard(
                         IconButton(
                             onClick = { onOpenBudget(team) },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isDark) DarkBackground else IceBlue)
+                                .background(if (isDark) DarkBackground else Color(0xFFEAF3FF))
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AccountBalanceWallet,
                                 contentDescription = "Budget Splitter",
-                                tint = if (isDark) Cyan else OceanBlue,
+                                tint = if (isDark) Cyan else Color(0xFF079BB5),
                                 modifier = Modifier.size(18.dp)
                             )
                         }

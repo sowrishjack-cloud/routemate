@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.routemate.data.remote.CreateReviewRequest
 import com.example.routemate.data.remote.RatingSummaryDto
+import com.example.routemate.data.remote.ReviewedRiderProfileDto
 import com.example.routemate.data.remote.RiderReviewDto
 import com.example.routemate.data.repository.ReviewsRepository
 import kotlinx.coroutines.async
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ReviewsUiState(
+    val riderProfile: ReviewedRiderProfileDto? = null,
     val summary: RatingSummaryDto = RatingSummaryDto(userId = 0),
     val reviews: List<RiderReviewDto> = emptyList(),
     val isLoading: Boolean = false,
@@ -36,16 +38,18 @@ class ReviewsViewModel(
 
         viewModelScope.launch {
             val summaryDeferred = async { repository.getRatingSummary(userId) }
-            val reviewsDeferred = async { repository.getReviews(userId) }
+            val reviewsDeferred = async { repository.getReviewsWithProfile(userId) }
 
             val sumRes = summaryDeferred.await()
             val revRes = reviewsDeferred.await()
 
             if (sumRes.isSuccess && revRes.isSuccess) {
+                val reviewsPayload = revRes.getOrNull()
                 _uiState.update {
                     it.copy(
+                        riderProfile = reviewsPayload?.riderProfile,
                         summary = sumRes.getOrNull() ?: RatingSummaryDto(userId = userId),
-                        reviews = revRes.getOrNull() ?: emptyList(),
+                        reviews = reviewsPayload?.reviews ?: emptyList(),
                         isLoading = false,
                         errorMessage = null
                     )

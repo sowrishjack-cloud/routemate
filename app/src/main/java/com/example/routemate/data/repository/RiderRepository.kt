@@ -25,6 +25,14 @@ class RiderRepository {
 
             if (response.isSuccess && response.data != null) {
                 val riders = response.data.map { dto ->
+                    val cleanAvatar = (dto.avatarUrlSnake ?: dto.avatarUrl)
+                        ?.takeIf { it.isNotBlank() && !it.startsWith("ic_avatar_") }
+                    val bikeSummary = dto.motorcycleBrandModel?.takeIf { it.isNotBlank() }
+                        ?: listOfNotNull(dto.motorcycleBrand, dto.motorcycleModel)
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .joinToString(" ")
+                            .takeIf { it.isNotBlank() }
                     Rider(
                         id = dto.safeId,
                         name = dto.safeName,
@@ -34,9 +42,17 @@ class RiderRepository {
                         budget = dto.safeBudget,
                         description = dto.safeDescription,
                         startingPoint = dto.safeStartingPoint,
+                        cityState = dto.cityState ?: dto.safeStartingPoint,
                         distance = dto.safeDistance,
                         duration = dto.safeDuration,
                         meetingPoint = dto.safeMeetingPoint,
+                        avatarUrl = cleanAvatar,
+                        motorcycleBrandModel = bikeSummary,
+                        motorcycleCc = dto.motorcycleCc,
+                        ridingStyles = dto.ridingStyles ?: emptyList(),
+                        yearsExperience = dto.yearsExperience,
+                        compatibilityScore = dto.compatibilityScore,
+                        compatibilityLabel = dto.compatibilityLabel,
                         isVerified = dto.isVerified,
                         trustScore = dto.trustScore,
                         trustTags = dto.trustTags ?: emptyList(),

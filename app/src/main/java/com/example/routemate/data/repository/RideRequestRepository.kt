@@ -24,7 +24,11 @@ class RideRequestRepository {
     suspend fun createRideRequest(
         receiverId: Int,
         startLocation: String,
+        startLat: Double? = null,
+        startLng: Double? = null,
         destination: String,
+        destLat: Double? = null,
+        destLng: Double? = null,
         travelDate: String,
         proposedBudget: Int,
         message: String,
@@ -36,7 +40,11 @@ class RideRequestRepository {
             val request = CreateRideRequestRequest(
                 receiverId = receiverId,
                 startLocation = startLocation,
+                startLat = startLat,
+                startLng = startLng,
                 destination = destination,
+                destLat = destLat,
+                destLng = destLng,
                 travelDate = travelDate,
                 proposedBudget = proposedBudget,
                 message = message,

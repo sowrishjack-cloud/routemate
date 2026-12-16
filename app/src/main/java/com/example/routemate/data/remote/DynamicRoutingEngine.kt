@@ -153,6 +153,19 @@ object DynamicRoutingEngine {
         if (clean.isBlank()) return null
         memoryGeocodeCache[clean]?.let { return it }
         return when {
+            clean.contains("umling") -> CoordinatesDto(32.6947, 79.2818)
+            clean.contains("khardung") -> CoordinatesDto(34.2787, 77.6047)
+            clean.contains("pangong") -> CoordinatesDto(33.7595, 78.6674)
+            clean.contains("chang la") || clean.contains("changla") -> CoordinatesDto(34.0486, 77.9304)
+            clean.contains("gurudongmar") -> CoordinatesDto(28.0258, 88.7097)
+            clean.contains("nathula") -> CoordinatesDto(27.3864, 88.8311)
+            clean.contains("sach pass") -> CoordinatesDto(33.0033, 76.2417)
+            clean.contains("chandratal") || clean.contains("chandra tal") -> CoordinatesDto(32.4828, 77.6167)
+            clean.contains("kunzum") -> CoordinatesDto(32.3908, 77.6369)
+            clean.contains("chicham") -> CoordinatesDto(32.3489, 77.9942)
+            clean.contains("kedarnath") -> CoordinatesDto(30.7352, 79.0669)
+            clean.contains("badrinath") -> CoordinatesDto(30.7433, 79.4938)
+            clean.contains("tawang") -> CoordinatesDto(27.5861, 91.8594)
             clean.contains("chennai") || clean.contains("madras") -> CoordinatesDto(13.0827, 80.2707)
             clean.contains("ooty") || clean.contains("udhagamandalam") -> CoordinatesDto(11.4102, 76.6950)
             clean.contains("coorg") || clean.contains("kodagu") || clean.contains("madikeri") -> CoordinatesDto(12.4244, 75.7382)
@@ -190,57 +203,24 @@ object DynamicRoutingEngine {
     /**
      * Geocodes any query dynamically via Nominatim API with caching & local dictionary
      */
-    suspend fun geocodeLocation(query: String): CoordinatesDto = withContext(Dispatchers.IO) {
+    suspend fun geocodeLocation(query: String): CoordinatesDto =
+        geocodeLocationOrNull(query) ?: CoordinatesDto(0.0, 0.0)
+
+    suspend fun geocodeLocationOrNull(query: String): CoordinatesDto? = withContext(Dispatchers.IO) {
         val clean = query.trim().lowercase()
-        if (clean.isBlank()) return@withContext CoordinatesDto(13.0827, 80.2707)
+        if (clean.isBlank()) return@withContext null
 
         memoryGeocodeCache[clean]?.let { return@withContext it }
 
-        // Local fast dictionary for major Indian motorcycle destinations
-        val local = when {
-            clean.contains("chennai") || clean.contains("madras") -> CoordinatesDto(13.0827, 80.2707)
-            clean.contains("ooty") || clean.contains("udhagamandalam") -> CoordinatesDto(11.4102, 76.6950)
-            clean.contains("coorg") || clean.contains("kodagu") || clean.contains("madikeri") -> CoordinatesDto(12.4244, 75.7382)
-            clean.contains("munnar") -> CoordinatesDto(10.0889, 77.0595)
-            clean.contains("goa") || clean.contains("panaji") -> CoordinatesDto(15.2993, 74.1240)
-            clean.contains("pondi") || clean.contains("puducherry") -> CoordinatesDto(11.9416, 79.8083)
-            clean.contains("yelagiri") -> CoordinatesDto(12.5833, 78.6333)
-            clean.contains("leh") || clean.contains("ladakh") -> CoordinatesDto(34.1526, 77.5771)
-            clean.contains("spiti") || clean.contains("kaza") -> CoordinatesDto(32.2461, 78.0349)
-            clean.contains("araku") -> CoordinatesDto(18.3333, 82.8833)
-            clean.contains("bengaluru") || clean.contains("bangalore") -> CoordinatesDto(12.9716, 77.5946)
-            clean.contains("pune") -> CoordinatesDto(18.5204, 73.8567)
-            clean.contains("mahabaleshwar") -> CoordinatesDto(17.9240, 73.6580)
-            clean.contains("mumbai") || clean.contains("bombay") -> CoordinatesDto(19.0760, 72.8777)
-            clean.contains("coimbatore") -> CoordinatesDto(11.0168, 76.9558)
-            clean.contains("kodaikanal") -> CoordinatesDto(10.2381, 77.4892)
-            clean.contains("hyderabad") -> CoordinatesDto(17.3850, 78.4867)
-            clean.contains("mysore") || clean.contains("mysuru") -> CoordinatesDto(12.2958, 76.6394)
-            clean.contains("kochi") || clean.contains("cochin") -> CoordinatesDto(9.9312, 76.2673)
-            clean.contains("wayanad") -> CoordinatesDto(11.6854, 76.1320)
-            clean.contains("vellore") -> CoordinatesDto(12.9165, 79.1325)
-            clean.contains("salem") -> CoordinatesDto(11.6643, 78.1460)
-            clean.contains("delhi") || clean.contains("new delhi") -> CoordinatesDto(28.6139, 77.2090)
-            clean.contains("manali") -> CoordinatesDto(32.2432, 77.1892)
-            clean.contains("jaipur") -> CoordinatesDto(26.9124, 75.7873)
-            clean.contains("shimla") -> CoordinatesDto(31.1048, 77.1734)
-            clean.contains("tambaram") -> CoordinatesDto(12.9249, 80.1000)
-            clean.contains("ecr") -> CoordinatesDto(12.8394, 80.2432)
-            clean.contains("khandala") -> CoordinatesDto(18.7500, 73.3667)
-            clean.contains("lonavala") -> CoordinatesDto(18.7557, 73.4091)
-            clean.contains("chikmagalur") -> CoordinatesDto(13.3161, 75.7720)
-            else -> null
-        }
-
-        if (local != null) {
+        getQuickCoords(clean)?.let { local ->
             memoryGeocodeCache[clean] = local
             return@withContext local
         }
 
-        // Live Nominatim Geocoding API
+        // Live Nominatim Geocoding API (restricted to India)
         try {
             val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-            val url = "https://nominatim.openstreetmap.org/search?q=$encoded&format=jsonv2&limit=1"
+            val url = "https://nominatim.openstreetmap.org/search?q=$encoded&countrycodes=in&format=jsonv2&limit=1"
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 8000
             conn.readTimeout = 8000
@@ -286,10 +266,8 @@ object DynamicRoutingEngine {
             } catch (_: Throwable) {}
         }
 
-        // Fallback default coordinates if search returns empty
-        val defaultResult = CoordinatesDto(13.0827, 80.2707)
-        memoryGeocodeCache[clean] = defaultResult
-        defaultResult
+        // Do not fabricate Chennai coordinates on failure; return null
+        null
     }
 
     /**

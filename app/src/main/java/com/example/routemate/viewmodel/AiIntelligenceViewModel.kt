@@ -16,40 +16,40 @@ enum class AiIntelligenceModule(
     val subtitle: String,
     val badge: String
 ) {
+    FUEL_CALCULATOR(
+        title = "AI Fuel Calculator",
+        subtitle = "Calculate fuel needed, petrol cost & estimated fuel stops",
+        badge = "Fuel AI"
+    ),
+    PRE_RIDE_CHECKLIST(
+        title = "AI Pre-Ride Checklist",
+        subtitle = "Bike, safety, document & travel checks saved per rider",
+        badge = "Checklist"
+    ),
+    WEATHER_ADVISOR(
+        title = "AI Weather Prediction & Travel Advisor",
+        subtitle = "Find suitable travel days with weather predictions and smart riding advice.",
+        badge = "Weather AI"
+    ),
     TRIP_COST_PREDICTOR(
-        title = "Trip Cost Predictor",
-        subtitle = "OSRM distance, fuel, food & stay breakdown",
+        title = "AI Trip Cost Predictor",
+        subtitle = "Fuel, food, stay & tolls per-rider and group budget",
         badge = "Budget AI"
     ),
-    RIDING_BEHAVIOUR(
-        title = "Rider Behaviour",
-        subtitle = "GPS speed consistency & telemetry score",
-        badge = "Telemetry"
-    ),
-    RIDER_MATCHING(
-        title = "Rider Trust & Compatibility",
-        subtitle = "Preference matching & partner reliability",
+    RIDER_TRUST_COMPATIBILITY(
+        title = "AI Rider Trust & Compatibility",
+        subtitle = "Compare riding pace, reliability & rider compatibility",
         badge = "Matching"
     ),
-    RIDER_SAFETY_ADVISOR(
-        title = "Rider Safety Advisor",
-        subtitle = "Weather, terrain, gear & concern levels",
-        badge = "Safety AI"
+    BEST_SEASON_TO_TRAVEL(
+        title = "AI Best Season to Travel",
+        subtitle = "Discover the ideal time to explore your destination.",
+        badge = "Seasonal"
     ),
-    BEST_TIME_TO_RIDE(
-        title = "Best Time to Ride",
-        subtitle = "Open-Meteo departure window comparison",
-        badge = "Weather"
-    ),
-    WEATHER_AWARE_PLANNING(
-        title = "Weather-Aware Planning",
-        subtitle = "Route-section weather & rider reliability",
-        badge = "Route Plan"
-    ),
-    SMART_REST_STOPS(
-        title = "Smart Rest Stops",
-        subtitle = "Route break stops synced with trip members",
-        badge = "Co-Rider Sync"
+    RIDING_GEAR_ADVISOR(
+        title = "AI Riding Gear Advisor",
+        subtitle = "Get the right riding gear for your journey.",
+        badge = "Gear AI"
     )
 }
 
@@ -57,21 +57,23 @@ data class AiIntelligenceUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val actionSuccess: String? = null,
-    // Module 1: Matching
+    // Existing / shared modules
     val compatibilityData: LearnedCompatibilityResponseDto? = null,
-    // Module 2: Best time
     val bestTimeData: BestTimePredictionDto? = null,
-    // Module 3: Cost
     val costPredictionData: TripCostPredictionDto? = null,
-    // Module 4: Behaviour
     val behaviourData: RidingBehaviourScoreDto? = null,
     val riderPreferences: RiderPreferencesDto? = null,
     val safetyAdvisorData: SafetyAdvisorResponseDto? = null,
     val weatherPlanningData: WeatherAwarePlanningResponseDto? = null,
     val smartRestStopsData: SmartRestStopsResponseDto? = null,
-    // Module 6: Trust & Moderation
     val trustProfile: RiderTrustProfileDto? = null,
-    val moderationData: ModerationDashboardDto? = null
+    val moderationData: ModerationDashboardDto? = null,
+    // New 7 AI Intelligence modules
+    val fuelCalculatorData: FuelCalculatorResponseDto? = null,
+    val preRideChecklistData: PreRideChecklistResponseDto? = null,
+    val weatherAdvisorData: WeatherAdvisorResponseDto? = null,
+    val bestSeasonData: BestSeasonResponseDto? = null,
+    val gearAdvisorData: GearAdvisorResponseDto? = null
 )
 
 class AiIntelligenceViewModel(
@@ -82,29 +84,45 @@ class AiIntelligenceViewModel(
     private val _uiState = MutableStateFlow(AiIntelligenceUiState())
     val uiState: StateFlow<AiIntelligenceUiState> = _uiState.asStateFlow()
 
-    fun loadDashboardSummary(currentUserId: Int, defaultDestination: String = "Ooty") {
+    fun loadDashboardSummary(currentUserId: Int, defaultDestination: String? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val compat = repository.getLearnedCompatibility(destination = defaultDestination).getOrNull()
-            val bestTime = repository.getBestTimeToRide(defaultDestination).getOrNull()
-            val behaviour = repository.getRidingBehaviourScore().getOrNull()
             val trust = if (currentUserId > 0) repository.getRiderTrustProfile(currentUserId).getOrNull() else null
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    compatibilityData = compat ?: it.compatibilityData,
-                    bestTimeData = bestTime ?: it.bestTimeData,
-                    behaviourData = behaviour ?: it.behaviourData,
                     trustProfile = trust ?: it.trustProfile
                 )
             }
         }
     }
 
-    fun loadCompatibility(destination: String? = null, travelDate: String? = null, budget: Double? = null) {
+    fun clearCompatibility() {
+        _uiState.update { it.copy(compatibilityData = null, errorMessage = null) }
+    }
+
+    fun loadCompatibility(
+        destination: String? = null,
+        travelDate: String? = null,
+        budget: Double? = null,
+        experience: String? = null,
+        ridingStyle: String? = null,
+        ridingPace: String? = null,
+        motorcycleCc: Int? = null,
+        additionalPreferences: String? = null
+    ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repository.getLearnedCompatibility(destination, travelDate, budget).fold(
+            repository.getLearnedCompatibility(
+                destination = destination,
+                travelDate = travelDate,
+                budget = budget,
+                experience = experience,
+                ridingStyle = ridingStyle,
+                ridingPace = ridingPace,
+                motorcycleCc = motorcycleCc,
+                additionalPreferences = additionalPreferences
+            ).fold(
                 onSuccess = { data -> _uiState.update { it.copy(isLoading = false, compatibilityData = data) } },
                 onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
             )
@@ -294,5 +312,157 @@ class AiIntelligenceViewModel(
 
     fun clearFeedback() {
         _uiState.update { it.copy(errorMessage = null, actionSuccess = null) }
+    }
+
+    fun setValidationError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
+    fun calculateFuel(
+        startLocation: String,
+        destination: String,
+        distanceKm: Double?,
+        motorcycleModel: String,
+        mileageKmPerL: Double,
+        petrolPrice: Double,
+        riders: Int
+    ) {
+        val hasManualDistance = distanceKm != null && distanceKm > 0
+        if (!hasManualDistance && (startLocation.isBlank() || destination.isBlank())) {
+            _uiState.update {
+                it.copy(errorMessage = "Enter a valid Total Distance (km) or both Starting Location and Destination.")
+            }
+            return
+        }
+        if (mileageKmPerL <= 0 || petrolPrice <= 0) {
+            _uiState.update { it.copy(errorMessage = "Bike mileage and petrol price must be greater than 0.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.calculateFuel(
+                startLocation.trim(),
+                destination.trim(),
+                distanceKm,
+                motorcycleModel.trim(),
+                mileageKmPerL,
+                petrolPrice,
+                riders.coerceAtLeast(1)
+            ).fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, fuelCalculatorData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun loadPreRideChecklist() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.getPreRideChecklist().fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, preRideChecklistData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun togglePreRideChecklistItem(itemId: String) {
+        val current = _uiState.value.preRideChecklistData ?: return
+        val newCheckedIds = current.items.mapNotNull { item ->
+            val nextChecked = if (item.id == itemId) !item.checked else item.checked
+            if (nextChecked) item.id else null
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(errorMessage = null) }
+            repository.savePreRideChecklist(newCheckedIds).fold(
+                onSuccess = { data -> _uiState.update { it.copy(preRideChecklistData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun resetPreRideChecklist() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.savePreRideChecklist(emptyList()).fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, preRideChecklistData = data, actionSuccess = "Checklist reset") } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun loadWeatherAdvisor(
+        startLocation: String?,
+        destination: String,
+        travelDate: String?,
+        departureTime: String?
+    ) {
+        if (destination.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter a destination") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.getWeatherAdvisor(
+                startLocation?.trim()?.takeIf { it.isNotEmpty() },
+                destination.trim(),
+                travelDate?.trim()?.takeIf { it.isNotEmpty() },
+                departureTime?.trim()?.takeIf { it.isNotEmpty() }
+            ).fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, weatherAdvisorData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun loadBestSeason(
+        destination: String,
+        preferredMonth: String?,
+        durationDays: Int?,
+        startLocation: String?
+    ) {
+        if (destination.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter a destination") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.getBestSeason(
+                destination.trim(),
+                preferredMonth?.trim()?.takeIf { it.isNotEmpty() },
+                durationDays,
+                startLocation?.trim()?.takeIf { it.isNotEmpty() }
+            ).fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, bestSeasonData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
+    }
+
+    fun loadGearAdvisor(
+        destination: String,
+        travelMonth: String,
+        durationDays: Int,
+        terrain: String,
+        expectedWeather: String,
+        ridingExperience: String
+    ) {
+        if (destination.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please enter a destination") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repository.getGearAdvisor(
+                destination.trim(),
+                travelMonth.trim(),
+                durationDays.coerceAtLeast(1),
+                terrain.trim(),
+                expectedWeather.trim(),
+                ridingExperience.trim()
+            ).fold(
+                onSuccess = { data -> _uiState.update { it.copy(isLoading = false, gearAdvisorData = data) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) } }
+            )
+        }
     }
 }

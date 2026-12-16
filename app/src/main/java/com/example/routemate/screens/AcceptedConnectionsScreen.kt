@@ -37,6 +37,7 @@ fun AcceptedConnectionsScreen(
     onViewIncomingRequests: () -> Unit = {},
     onViewSentRequests: () -> Unit = {},
     onOpenEmergencySos: () -> Unit = {},
+    onOpenRiderFeedback: () -> Unit = {},
     onOpenGroupChat: (teamId: Int, teamName: String) -> Unit = { _, _ -> },
     onStartFullNavigation: (tripId: Int, startCity: String, destCity: String, meetingCity: String, entryMode: com.example.routemate.models.NavigationEntryMode) -> Unit = { _, _, _, _, _ -> },
     viewModel: RideRequestViewModel = viewModel()
@@ -119,6 +120,21 @@ fun AcceptedConnectionsScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onOpenRiderFeedback) {
+                        Icon(
+                            Icons.Default.RateReview,
+                            contentDescription = "Rider Feedback",
+                            tint = if (isDark) Cyan else OceanBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "Rider Feedback",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Cyan else OceanBlue
+                        )
+                    }
                     IconButton(onClick = { viewModel.loadConnections() }) {
                         Icon(
                             Icons.Default.Refresh,
@@ -140,6 +156,22 @@ fun AcceptedConnectionsScreen(
                 .padding(innerPadding)
         ) {
             // Quick Navigation Shortcuts
+            OutlinedButton(
+                onClick = onOpenRiderFeedback,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (isDark) Cyan else OceanBlue),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = if (isDark) Cyan else OceanBlue
+                )
+            ) {
+                Icon(Icons.Default.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Open Rider Feedback", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -736,24 +768,11 @@ private fun AcceptedConnectionCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF0D47A1), Color(0xFF1976D2), Color(0xFF42A5F5))
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = (connection.partner_name ?: "RM").take(2).uppercase(),
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp
-                        )
-                    }
+                    com.example.routemate.components.RiderAvatar(
+                        name = connection.partner_name,
+                        avatarUrl = connection.partnerAvatar,
+                        size = 50.dp
+                    )
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
@@ -1007,7 +1026,7 @@ private fun AcceptedConnectionCard(
                         colors = ButtonDefaults.buttonColors(containerColor = buttonColor, contentColor = buttonTextColor),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Default.Calculate, contentDescription = null, tint = buttonTextColor, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Default.CurrencyRupee, contentDescription = null, tint = buttonTextColor, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Budget Splitter", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = buttonTextColor)
                     }

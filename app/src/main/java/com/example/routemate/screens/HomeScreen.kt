@@ -127,6 +127,7 @@ fun HomeScreen(
     isTabActive: Boolean = true,
     onOpenEmergencySos: () -> Unit = {},
     onOpenIncomingRequests: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     onOpenAiIntelligence: () -> Unit = {},
     onOpenAiPlanner: () -> Unit = {},
     onOpenAiSavedPlans: () -> Unit = {},
@@ -191,6 +192,7 @@ fun HomeScreen(
             onNavigateToTab = onNavigateToTab,
             onOpenEmergencySos = onOpenEmergencySos,
             onOpenIncomingRequests = onOpenIncomingRequests,
+            onOpenNotifications = onOpenNotifications,
             onOpenAiIntelligence = onOpenAiIntelligence,
             onOpenAiPlanner = onOpenAiPlanner,
             onStartFullNavigation = onStartFullNavigation
@@ -347,6 +349,7 @@ private fun TopHeader(
     onNavigateToTab: (String) -> Unit,
     onOpenEmergencySos: () -> Unit = {},
     onOpenIncomingRequests: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     onOpenAiIntelligence: () -> Unit = {},
     onOpenAiPlanner: () -> Unit = {},
     onStartFullNavigation: (tripId: Int, startCity: String, destCity: String, meetingCity: String) -> Unit = { _, _, _, _ -> }
@@ -356,13 +359,15 @@ private fun TopHeader(
     val isLoggedIn by sessionManager.isLoggedIn.collectAsState()
     val rideRequestViewModel: RideRequestViewModel = viewModel()
     val reqState by rideRequestViewModel.uiState.collectAsState()
+    val notificationViewModel: com.example.routemate.viewmodel.NotificationViewModel = viewModel()
+    val notifState by notificationViewModel.uiState.collectAsState()
 
     LaunchedEffect(Unit) {
         rideRequestViewModel.loadPendingCount()
+        notificationViewModel.refreshUnreadCount()
     }
 
     var showLogoutConfirm by remember { mutableStateOf(false) }
-    var showLoginDialog by remember { mutableStateOf(false) }
     var activeDialog by remember { mutableStateOf<String?>(null) }
     val isDark = AppSettingsState.isDarkMode
     val dialogBg = if (isDark) DarkSurface else Color.White
@@ -871,7 +876,10 @@ private fun TopHeader(
                                     }
                                 } else {
                                     Button(
-                                        onClick = { showLoginDialog = true },
+                                        onClick = {
+                                            activeDialog = null
+                                            sessionManager.clearSession()
+                                        },
                                         modifier = Modifier.fillMaxWidth().height(38.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = if (isDark) Cyan else OceanBlue,
@@ -882,7 +890,7 @@ private fun TopHeader(
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Sign In / Select Rider Account", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("Sign In", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1014,63 +1022,6 @@ private fun TopHeader(
         )
     }
 
-    if (showLoginDialog) {
-        AlertDialog(
-            onDismissRequest = { showLoginDialog = false },
-            containerColor = dialogBg,
-            title = {
-                Text("Select Rider Account", fontWeight = FontWeight.Bold, color = titleColor)
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Choose a rider profile to sign in as:", fontSize = 12.sp, color = subtextColor)
-
-                    listOf(
-                        Triple(1, "Arjun Kumar", "arjun@routemate.dev"),
-                        Triple(2, "Meera Rao", "meera@routemate.dev"),
-                        Triple(3, "Karthik Raja", "karthik@routemate.dev"),
-                        Triple(4, "Priya Sharma", "priya@routemate.dev")
-                    ).forEach { (id, name, email) ->
-                        OutlinedButton(
-                            onClick = {
-                                sessionManager.saveAuth(
-                                    token = "jwt_token_user_$id",
-                                    userId = id,
-                                    email = email,
-                                    name = name
-                                )
-                                showLoginDialog = false
-                                AppSettingsState.activeTestNotification = "✨ Signed in as $name!"
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text(email, fontSize = 11.sp, color = subtextColor)
-                                }
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLoginDialog = false }) {
-                    Text("Cancel", color = subtextColor)
-                }
-            }
-        )
-    }
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1151,7 +1102,7 @@ private fun TopHeader(
             ) {
                 HeaderActionIcon(Icons.Default.Map, "Interactive Map") { onOpenAiPlanner() }
                 HeaderActionIcon(Icons.Default.Settings, "Settings") { activeDialog = "settings" }
-                HeaderActionIcon(Icons.Default.Notifications, "Notifications", badgeCount = reqState.pendingCount) { onOpenIncomingRequests() }
+                HeaderActionIcon(Icons.Default.Notifications, "Notifications", badgeCount = notifState.unreadCount) { onOpenNotifications() }
                 HeaderActionIcon(Icons.Default.Psychology, "RouteMate AI Intelligence") { onOpenAiIntelligence() }
             }
         }
@@ -1996,22 +1947,12 @@ private fun NearbyRidersSection(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             // Avatar
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF1E293B) else Color(0xFFEDF6FF)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    painter = painterResource(id = rider.avatarRes),
-                                    contentDescription = rider.name,
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
+                            com.example.routemate.components.RiderAvatar(
+                                name = rider.name,
+                                avatarUrl = rider.avatarUrl,
+                                size = 52.dp,
+                                borderColor = if (isDark) Cyan.copy(alpha = 0.4f) else OceanBlue.copy(alpha = 0.25f)
+                            )
 
                             // Name & Verified Badge
                             Row(
@@ -2522,54 +2463,30 @@ private fun AiIntelligenceBannerCard(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Autonomous rule-based engine: calculate turn-by-turn routes on OpenStreetMap, check live rainfall & wind on Open-Meteo, and find compatible riders.",
+                text = "Plan smarter rides, stay prepared, check the weather and find riders who match your style.",
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = if (isDark) Color(0xFFCBD5E1) else DeepNavy.copy(alpha = 0.75f)
             )
 
             Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+                onClick = onOpenAiIntelligence,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
+                contentPadding = PaddingValues(0.dp)
             ) {
-                Button(
-                    onClick = onOpenAiIntelligence,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = OceanBlue),
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Chat,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = Color.White
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "AI Intelligence", fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                }
-
-                OutlinedButton(
-                    onClick = onOpenAiPlanner,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.2.dp, OceanBlue),
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AltRoute,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = OceanBlue
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Plan Trip", fontSize = 12.sp, color = OceanBlue, fontWeight = FontWeight.Bold)
-                }
+                Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = Color.White
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = "Explore AI Features", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }

@@ -64,6 +64,7 @@ fun AppNavigation() {
     var isShowingEmergencySos by remember { mutableStateOf(false) }
     var isShowingEmergencyHistory by remember { mutableStateOf(false) }
     var isShowingIncomingRequests by remember { mutableStateOf(false) }
+    var isShowingNotifications by remember { mutableStateOf(false) }
     var isShowingSentRequests by remember { mutableStateOf(false) }
     var isShowingConnections by remember { mutableStateOf(false) }
     var selectedRideRequestId by remember { mutableStateOf<Int?>(null) }
@@ -96,6 +97,33 @@ fun AppNavigation() {
     var hasCheckedGpsAfterLogin by rememberSaveable { mutableStateOf(false) }
     var showGpsPromptDialog by remember { mutableStateOf(false) }
     var detectedUserCity by remember { mutableStateOf<String?>(null) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(isLoggedIn, currentUserId) {
+        if (isLoggedIn && currentUserId > 0) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            try {
+                com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnSuccessListener { tok ->
+                    if (!tok.isNullOrBlank()) {
+                        coroutineScope.launch {
+                            com.example.routemate.data.repository.NotificationRepository().registerFcmToken(tok)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+    }
 
     val settingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -152,14 +180,20 @@ fun AppNavigation() {
         }
     }
 
+    var ratingTeamId by remember { mutableStateOf<Int?>(null) }
+    var isShowingRiderFeedback by remember { mutableStateOf(false) }
+
     val hasActiveOverlay = isShowingTripDetails ||
             selectedChatTeam != null ||
             selectedBudgetTeam != null ||
+            ratingTeamId != null ||
+            isShowingRiderFeedback ||
             isShowingVerification ||
             isShowingReviews ||
             isShowingEmergencySos ||
             isShowingEmergencyHistory ||
             isShowingIncomingRequests ||
+            isShowingNotifications ||
             isShowingSentRequests ||
             isShowingConnections ||
             selectedRideRequestId != null ||
@@ -193,11 +227,14 @@ fun AppNavigation() {
             activePlanForViewing != null -> activePlanForViewing = null
             isShowingAiSavedPlans -> isShowingAiSavedPlans = false
             isShowingAiPlanner -> isShowingAiPlanner = false
+            isShowingRiderFeedback -> isShowingRiderFeedback = false
+            ratingTeamId != null -> ratingTeamId = null
             activeAiModule != null -> activeAiModule = null
             isShowingAiIntelligence -> isShowingAiIntelligence = false
             isShowingCreateProfile -> isShowingCreateProfile = false
             selectedRideRequestId != null -> selectedRideRequestId = null
             isShowingIncomingRequests -> isShowingIncomingRequests = false
+            isShowingNotifications -> isShowingNotifications = false
             isShowingSentRequests -> isShowingSentRequests = false
             isShowingConnections -> isShowingConnections = false
             isShowingEmergencyHistory -> isShowingEmergencyHistory = false
@@ -228,6 +265,7 @@ fun AppNavigation() {
         isShowingEmergencySos = false
         isShowingEmergencyHistory = false
         isShowingIncomingRequests = false
+        isShowingNotifications = false
         isShowingSentRequests = false
         isShowingConnections = false
         selectedRideRequestId = null
@@ -350,6 +388,10 @@ fun AppNavigation() {
                         initialRouteResult = navPrecomputedRoute,
                         onExitNavigation = { isShowingFullNavigation = false }
                     )
+                } else if (isShowingRiderFeedback) {
+                    RiderFeedbackScreen(
+                        onBack = { isShowingRiderFeedback = false }
+                    )
                 } else if (isShowingDestinationDiscovery) {
                     DiscoverDestinationsScreen(
                         onBack = { isShowingDestinationDiscovery = false },
@@ -427,7 +469,23 @@ fun AppNavigation() {
                                 isShowingAiSavedPlans = true
                             }
                         )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.RIDER_MATCHING ->
+                        com.example.routemate.viewmodel.AiIntelligenceModule.FUEL_CALCULATOR ->
+                            com.example.routemate.screens.ai.FuelCalculatorScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.PRE_RIDE_CHECKLIST ->
+                            com.example.routemate.screens.ai.PreRideChecklistScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.WEATHER_ADVISOR ->
+                            com.example.routemate.screens.ai.WeatherAdvisorScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.TRIP_COST_PREDICTOR ->
+                            com.example.routemate.screens.ai.TripCostPredictionScreen(
+                                onBack = { activeAiModule = null }
+                            )
+                        com.example.routemate.viewmodel.AiIntelligenceModule.RIDER_TRUST_COMPATIBILITY ->
                             com.example.routemate.screens.ai.RiderMatchingAiScreen(
                                 onBack = { activeAiModule = null },
                                 onOpenRidersTab = {
@@ -436,28 +494,12 @@ fun AppNavigation() {
                                     navigateToTab("match")
                                 }
                             )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.BEST_TIME_TO_RIDE ->
-                            com.example.routemate.screens.ai.BestTimeToRideScreen(
+                        com.example.routemate.viewmodel.AiIntelligenceModule.BEST_SEASON_TO_TRAVEL ->
+                            com.example.routemate.screens.ai.BestSeasonScreen(
                                 onBack = { activeAiModule = null }
                             )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.TRIP_COST_PREDICTOR ->
-                            com.example.routemate.screens.ai.TripCostPredictionScreen(
-                                onBack = { activeAiModule = null }
-                            )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.RIDING_BEHAVIOUR ->
-                            com.example.routemate.screens.ai.RidingBehaviourScreen(
-                                onBack = { activeAiModule = null }
-                            )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.RIDER_SAFETY_ADVISOR ->
-                            com.example.routemate.screens.ai.MountainSafetyScreen(
-                                onBack = { activeAiModule = null }
-                            )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.WEATHER_AWARE_PLANNING ->
-                            com.example.routemate.screens.ai.WeatherAwarePlanningScreen(
-                                onBack = { activeAiModule = null }
-                            )
-                        com.example.routemate.viewmodel.AiIntelligenceModule.SMART_REST_STOPS ->
-                            com.example.routemate.screens.ai.SmartRestStopsScreen(
+                        com.example.routemate.viewmodel.AiIntelligenceModule.RIDING_GEAR_ADVISOR ->
+                            com.example.routemate.screens.ai.RidingGearAdvisorScreen(
                                 onBack = { activeAiModule = null }
                             )
                     }
@@ -465,6 +507,47 @@ fun AppNavigation() {
                     RideRequestDetailsScreen(
                         requestId = selectedRideRequestId!!,
                         onBack = { selectedRideRequestId = null }
+                    )
+                } else if (ratingTeamId != null) {
+                    RatePartnersScreen(
+                        teamId = ratingTeamId!!,
+                        onBack = { ratingTeamId = null }
+                    )
+                } else if (isShowingNotifications) {
+                    NotificationsScreen(
+                        onBack = { isShowingNotifications = false },
+                        onNotificationClick = { notif ->
+                            isShowingNotifications = false
+                            when (notif.actionRoute) {
+                                "rate_partners" -> {
+                                    if (notif.teamId != null && notif.teamId > 0) {
+                                        ratingTeamId = notif.teamId
+                                    }
+                                }
+                                "incoming_requests" -> isShowingIncomingRequests = true
+                                "sent_requests" -> isShowingSentRequests = true
+                                "accepted_connections" -> isShowingConnections = true
+                                "team_details", "group_chat" -> navigateToTab("teams")
+                                "live_navigation" -> isShowingConnections = true
+                                "rider_verification" -> isShowingVerification = true
+                                "profile" -> navigateToTab("profile")
+                                "sos_alert" -> isShowingEmergencySos = true
+                                else -> {
+                                    when (notif.type) {
+                                        "ride_request", "team_invite" -> isShowingIncomingRequests = true
+                                        "request_accepted", "partner_connected" -> isShowingConnections = true
+                                        "team_created", "team_joined", "team_left", "team_updated", "team_cancelled", "team_chat" -> navigateToTab("teams")
+                                        "trip_completed_feedback" -> {
+                                            if (notif.teamId != null && notif.teamId > 0) {
+                                                ratingTeamId = notif.teamId
+                                            }
+                                        }
+                                        "sos_alert", "emergency_update" -> isShowingEmergencySos = true
+                                        else -> {}
+                                    }
+                                }
+                            }
+                        }
                     )
                 } else if (isShowingIncomingRequests) {
                     IncomingRideRequestsScreen(
@@ -503,6 +586,10 @@ fun AppNavigation() {
                             isShowingSentRequests = true
                         },
                         onOpenEmergencySos = { isShowingEmergencySos = true },
+                        onOpenRiderFeedback = {
+                            isShowingConnections = false
+                            isShowingRiderFeedback = true
+                        },
                         onOpenGroupChat = { teamId, teamName ->
                             isShowingConnections = false
                             selectedChatTeam = Team(
@@ -627,6 +714,7 @@ fun AppNavigation() {
                                 isTabActive = pagerState.currentPage == 0,
                                 onOpenEmergencySos = { isShowingEmergencySos = true },
                                 onOpenIncomingRequests = { isShowingIncomingRequests = true },
+                                onOpenNotifications = { isShowingNotifications = true },
                                 onOpenAiIntelligence = {
                                     isShowingAiPlanner = false
                                     isShowingDestinationDiscovery = false
@@ -692,6 +780,7 @@ fun AppNavigation() {
                                     isShowingReviews = true
                                 },
                                 onOpenEmergencySos = { isShowingEmergencySos = true },
+                                onOpenRiderFeedback = { isShowingRiderFeedback = true },
                                 onOpenEmergencyHistory = { isShowingEmergencyHistory = true },
                                 onCompleteProfileClick = { isShowingCreateProfile = true }
                             )

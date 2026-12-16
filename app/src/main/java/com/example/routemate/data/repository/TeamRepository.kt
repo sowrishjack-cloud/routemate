@@ -47,18 +47,29 @@ class TeamRepository {
                         budget = dto.safeBudget,
                         members = dto.safeMembers,
                         target = dto.safeTarget,
+                        availableSeats = dto.availableSeats ?: maxOf(0, dto.safeTarget - dto.safeMembers),
                         level = dto.safeLevel,
                         description = dto.safeDescription,
                         startingPoint = dto.safeStartingPoint,
                         distance = dto.safeDistance,
                         duration = dto.safeDuration,
                         meetingPoint = dto.safeMeetingPoint,
+                        leaderName = dto.leaderName.orEmpty(),
+                        leaderAvatar = dto.leaderAvatar?.takeIf { it.isNotBlank() && !it.startsWith("ic_avatar_") },
                         leaderIsVerified = dto.leaderIsVerified,
                         leaderId = dto.leaderId ?: 0,
                         isMember = dto.isMember,
                         isRequested = dto.isRequested,
                         membershipStatus = dto.membershipStatus ?: "none",
-                        imageUrl = dto.imageUrl
+                        imageUrl = dto.imageUrl,
+                        joinedMembers = dto.joinedMembers.map { jm ->
+                            com.example.routemate.models.TeamJoinedMember(
+                                userId = jm.userId,
+                                fullName = jm.fullName,
+                                avatarUrl = jm.avatarUrl?.takeIf { it.isNotBlank() && !it.startsWith("ic_avatar_") },
+                                isVerified = jm.isVerified
+                            )
+                        }
                     )
                 }
                 NetworkStateHolder.markOnline()

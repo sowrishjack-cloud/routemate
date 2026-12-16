@@ -5,11 +5,15 @@ import com.example.routemate.data.remote.*
 class ReviewsRepository {
 
     suspend fun getReviews(userId: Int, page: Int = 1): Result<List<RiderReviewDto>> {
+        return getReviewsWithProfile(userId, page).map { it.reviews }
+    }
+
+    suspend fun getReviewsWithProfile(userId: Int, page: Int = 1): Result<ReviewsListResponseDto> {
         return try {
             val apiService = RetrofitClient.getApiService()
             val response = apiService.getRiderReviews(userId = userId, page = page)
             if (response.isSuccess && response.data != null) {
-                Result.success(response.data.reviews)
+                Result.success(response.data)
             } else {
                 Result.failure(Exception(response.message ?: "Failed to retrieve reviews"))
             }

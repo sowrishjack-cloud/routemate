@@ -30,7 +30,10 @@ class LiveNavigationViewModel(
         const val DEFAULT_ARRIVAL_RADIUS_METERS = 100f
         const val OFFLINE_THRESHOLD_SECONDS = 30
         const val STALE_REMOVE_SECONDS = 300
-        private val RIDER_ROUTE_COLORS = listOf("#2563EB", "#8493A8", "#0F9D8A", "#22C7D9")
+        private val RIDER_ROUTE_COLORS = listOf(
+            "#2563EB", "#EA580C", "#16A34A", "#9333EA",
+            "#0891B2", "#DB2777", "#D97706", "#4F46E5"
+        )
     }
 
     private val _uiState = MutableStateFlow(LiveNavigationUiState())
@@ -71,8 +74,8 @@ class LiveNavigationViewModel(
                 tripId = tripId,
                 entryMode = entryMode,
                 currentUserId = currentUserId,
-                startCity = startCity.ifBlank { "Chennai" },
-                destCity = destCity.ifBlank { "Ooty" },
+                startCity = startCity,
+                destCity = destCity,
                 startCoords = initialStartCoords,
                 destCoords = initialDestCoords,
                 tripPhase = if (entryMode == NavigationEntryMode.DIRECT_TRIP) TripPhase.TO_DESTINATION else TripPhase.PLANNING,
@@ -82,9 +85,15 @@ class LiveNavigationViewModel(
         }
 
         viewModelScope.launch {
-            val sCoords = initialStartCoords ?: DynamicRoutingEngine.geocodeLocation(_uiState.value.startCity)
-            val dCoords = initialDestCoords ?: DynamicRoutingEngine.geocodeLocation(_uiState.value.destCity)
-            _uiState.update { it.copy(startCoords = sCoords, destCoords = dCoords) }
+            val sCoords = initialStartCoords ?: if (_uiState.value.startCity.isNotBlank()) DynamicRoutingEngine.geocodeLocationOrNull(_uiState.value.startCity) else null
+            val dCoords = initialDestCoords ?: if (_uiState.value.destCity.isNotBlank()) DynamicRoutingEngine.geocodeLocationOrNull(_uiState.value.destCity) else null
+            _uiState.update { state ->
+                state.copy(
+                    startCoords = sCoords ?: state.startCoords,
+                    destCoords = dCoords ?: state.destCoords,
+                    routeError = if (dCoords == null && _uiState.value.destCity.isNotBlank()) "Unable to resolve coordinates for '${_uiState.value.destCity}'." else state.routeError
+                )
+            }
 
             if (entryMode == NavigationEntryMode.MEETING_POINT) {
                 repository.getTripMeetingPoint(tripId).onSuccess { mpRes ->
@@ -726,6 +735,7 @@ class LiveNavigationViewModel(
         val list = mutableListOf<RiderProgress>()
 
         // 1. Current user
+        val selfRemote = latestRemoteRiders.firstOrNull { it.userId == state.currentUserId }
         val curLat = if (latestGpsData.latitude != 0.0) latestGpsData.latitude else (state.startCoords?.lat ?: 0.0)
         val curLon = if (latestGpsData.longitude != 0.0) latestGpsData.longitude else (state.startCoords?.lon ?: 0.0)
         if (curLat != 0.0 && curLon != 0.0) {
@@ -737,10 +747,19 @@ class LiveNavigationViewModel(
                 mp != null && distMeters <= radius -> RiderMeetingState.ARRIVED
                 else -> RiderMeetingState.HEADING
             }
+            val selfName = selfRemote?.userName?.takeIf { it.isNotBlank() }
+                ?: SessionManager.getInstanceOrNull()?.getUserName()?.takeIf { !it.isNullOrBlank() }
+                ?: "You"
             list.add(
                 RiderProgress(
                     riderId = state.currentUserId,
-                    name = "You",
+                    name = selfName,
+                    avatarUrl = selfRemote?.userAvatar,
+                    motorcycle = selfRemote?.motorcycle,
+                    motorcycleCc = selfRemote?.motorcycleCc,
+                    cityState = selfRemote?.cityState,
+                    isVerified = selfRemote?.isVerified ?: false,
+                    membershipStatus = selfRemote?.membershipStatus ?: "You",
                     lat = curLat,
                     lng = curLon,
                     speed = latestGpsData.speedKmh,
@@ -768,16 +787,26 @@ class LiveNavigationViewModel(
                     mp != null && distMeters <= radius -> RiderMeetingState.ARRIVED
                     else -> RiderMeetingState.HEADING
                 }
+                val formattedAge = when {
+                    r.updatedSecondsAgo <= 15 && r.isOnline -> "Live"
+                    r.updatedSecondsAgo < 60 -> "${r.updatedSecondsAgo}s ago"
+                    else -> "${r.updatedSecondsAgo / 60}m ago"
+                }
                 list.add(
                     RiderProgress(
                         riderId = r.userId,
                         name = r.userName,
                         avatarUrl = r.userAvatar,
+                        motorcycle = r.motorcycle,
+                        motorcycleCc = r.motorcycleCc,
+                        cityState = r.cityState,
+                        isVerified = r.isVerified,
+                        membershipStatus = r.membershipStatus ?: "Team Member",
                         lat = r.latitude,
                         lng = r.longitude,
                         speed = r.speed,
                         heading = r.bearing,
-                        lastUpdate = "${r.updatedSecondsAgo}s ago",
+                        lastUpdate = formattedAge,
                         distanceToMeetingPoint = distMeters,
                         etaToMeetingPoint = etaMins,
                         state = riderState,

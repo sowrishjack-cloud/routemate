@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.routemate.components.RiderAvatar
 import com.example.routemate.data.remote.RiderReviewDto
 import com.example.routemate.models.AppSettingsState
 import com.example.routemate.ui.theme.*
@@ -35,6 +36,8 @@ fun RiderReviewsScreen(
     val uiState by viewModel.uiState.collectAsState()
     val isDark = AppSettingsState.isDarkMode
     var showAddReviewDialog by remember { mutableStateOf(false) }
+    val reviewedProfile = uiState.riderProfile
+    val displayRiderName = reviewedProfile?.fullName?.takeIf { it.isNotBlank() } ?: riderName
 
     LaunchedEffect(riderId) {
         viewModel.loadRiderReviews(riderId)
@@ -52,7 +55,7 @@ fun RiderReviewsScreen(
                             color = if (isDark) DarkTextPrimary else DeepNavy
                         )
                         Text(
-                            riderName,
+                            displayRiderName,
                             fontSize = 12.sp,
                             color = if (isDark) DarkTextSecondary else Color.Gray
                         )
@@ -124,48 +127,129 @@ fun RiderReviewsScreen(
                 }
             }
 
-            // Summary Card
+            // Reviewed Rider Profile & Rating Summary Card
             Card(
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = if (isDark) DarkSurface else Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = String.format("%.1f", uiState.summary.averageRating),
-                                fontSize = 36.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isDark) DarkTextPrimary else DeepNavy
-                            )
-                            Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(30.dp))
-                        }
-                        Text(
-                            text = "Based on ${uiState.summary.totalReviews} verified reviews",
-                            fontSize = 12.sp,
-                            color = if (isDark) DarkTextSecondary else Color.Gray
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        RiderAvatar(
+                            name = displayRiderName,
+                            avatarUrl = reviewedProfile?.avatarUrl,
+                            size = 54.dp,
+                            borderColor = if (isDark) Cyan else OceanBlue
                         )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = displayRiderName,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) DarkTextPrimary else DeepNavy
+                                )
+                                if (reviewedProfile?.isVerified == true) {
+                                    Icon(
+                                        Icons.Default.Verified,
+                                        contentDescription = "Verified Rider",
+                                        tint = if (isDark) Cyan else OceanBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            val bikeText = listOfNotNull(
+                                reviewedProfile?.motorcycle?.takeIf { it.isNotBlank() },
+                                reviewedProfile?.motorcycleCc?.takeIf { it > 0 }?.let { "${it}cc" }
+                            ).joinToString(" • ")
+                            if (bikeText.isNotBlank()) {
+                                Text(
+                                    text = bikeText,
+                                    fontSize = 12.sp,
+                                    color = if (isDark) DarkTextSecondary else Color.Gray
+                                )
+                            }
+                            reviewedProfile?.location?.takeIf { it.isNotBlank() }?.let { loc ->
+                                Text(
+                                    text = loc,
+                                    fontSize = 11.sp,
+                                    color = if (isDark) Cyan else OceanBlue
+                                )
+                            }
+                        }
+                        val trustScore = reviewedProfile?.trustScore ?: uiState.summary.trustScore
+                        val trustLabel = reviewedProfile?.trustLabel ?: uiState.summary.trustLabel
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = (if (trustScore != null) AccentGreen else Color.Gray).copy(alpha = 0.14f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(
+                                    text = if (trustScore != null) "${trustScore.toInt()}% Trust" else "New Rider",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (trustScore != null) AccentGreen else (if (isDark) DarkTextSecondary else Color.Gray)
+                                )
+                                if (!trustLabel.isNullOrBlank()) {
+                                    Text(
+                                        text = trustLabel,
+                                        fontSize = 10.sp,
+                                        color = if (isDark) DarkTextSecondary else Color.Gray
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    // Star count chips
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        (5 downTo 3).forEach { stars ->
-                            val count = uiState.summary.breakdown["${stars}_star"] ?: 0
+                    HorizontalDivider(color = if (isDark) DarkBorder else Color(0xFFE2E8F0))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${stars}★", fontSize = 11.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
-                                LinearProgressIndicator(
-                                    progress = { if (uiState.summary.totalReviews > 0) count.toFloat() / uiState.summary.totalReviews else 0f },
-                                    modifier = Modifier.width(60.dp).height(5.dp).clip(RoundedCornerShape(3.dp)),
-                                    color = if (isDark) Cyan else OceanBlue,
-                                    trackColor = if (isDark) DarkBorder else IceBlue
+                                Text(
+                                    text = String.format("%.1f", uiState.summary.averageRating),
+                                    fontSize = 36.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isDark) DarkTextPrimary else DeepNavy
                                 )
-                                Text("$count", fontSize = 10.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
+                                Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(30.dp))
+                            }
+                            Text(
+                                text = "Based on ${uiState.summary.totalReviews} ${if (uiState.summary.totalReviews == 1) "review" else "reviews"}",
+                                fontSize = 12.sp,
+                                color = if (isDark) DarkTextSecondary else Color.Gray
+                            )
+                        }
+
+                        // Star count distribution (5 down to 1)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            (5 downTo 1).forEach { stars ->
+                                val count = uiState.summary.breakdown["${stars}_star"] ?: 0
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("${stars}★", fontSize = 11.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
+                                    LinearProgressIndicator(
+                                        progress = { if (uiState.summary.totalReviews > 0) count.toFloat() / uiState.summary.totalReviews else 0f },
+                                        modifier = Modifier.width(68.dp).height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                        color = if (isDark) Cyan else OceanBlue,
+                                        trackColor = if (isDark) DarkBorder else IceBlue
+                                    )
+                                    Text("$count", fontSize = 10.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
+                                }
                             }
                         }
                     }
@@ -245,12 +329,11 @@ fun ReviewCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier.size(32.dp).clip(CircleShape).background(if (isDark) Cyan.copy(alpha = 0.2f) else OceanBlue.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(review.reviewerName.take(1).uppercase(), fontWeight = FontWeight.Bold, color = if (isDark) Cyan else OceanBlue)
-                    }
+                    RiderAvatar(
+                        name = review.reviewerName,
+                        avatarUrl = review.reviewerAvatar,
+                        size = 36.dp
+                    )
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(review.reviewerName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (isDark) DarkTextPrimary else DeepNavy)
@@ -258,14 +341,39 @@ fun ReviewCard(
                                 Icon(Icons.Default.Verified, contentDescription = "Verified Rider", tint = if (isDark) Cyan else OceanBlue, modifier = Modifier.size(15.dp))
                             }
                         }
-                        Text(review.tripReference, fontSize = 11.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
+                        val metaLine = listOfNotNull(
+                            review.tripReference.takeIf { it.isNotBlank() },
+                            review.createdAt.take(10).takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
+                        Text(metaLine, fontSize = 11.sp, color = if (isDark) DarkTextSecondary else Color.Gray)
                     }
                 }
 
-                // Stars
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    repeat(review.rating.toInt()) {
-                        Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(15.dp))
+                // Stars & Sentiment
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        repeat(review.rating.toInt()) {
+                            Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFB300), modifier = Modifier.size(15.dp))
+                        }
+                    }
+                    review.sentiment?.takeIf { it.isNotBlank() }?.let { sentiment ->
+                        val sentimentColor = when (sentiment.lowercase()) {
+                            "positive" -> AccentGreen
+                            "negative" -> Color(0xFFEF4444)
+                            else -> Color(0xFFF59E0B)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = sentimentColor.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = sentiment.replaceFirstChar { it.uppercase() },
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sentimentColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }

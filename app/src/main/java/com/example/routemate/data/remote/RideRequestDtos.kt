@@ -8,8 +8,12 @@ import com.google.gson.annotations.SerializedName
 
 data class CreateRideRequestRequest(
     @SerializedName("receiver_id") val receiverId: Int,
-    @SerializedName("start_location") val startLocation: String = "Chennai",
+    @SerializedName("start_location") val startLocation: String,
+    @SerializedName("start_lat") val startLat: Double? = null,
+    @SerializedName("start_lng") val startLng: Double? = null,
     @SerializedName("destination") val destination: String,
+    @SerializedName("dest_lat") val destLat: Double? = null,
+    @SerializedName("dest_lng") val destLng: Double? = null,
     @SerializedName("travel_date") val travelDate: String,
     @SerializedName("proposed_budget") val proposedBudget: Int = 0,
     @SerializedName("message") val message: String = "",
@@ -32,7 +36,9 @@ data class RideRequestSenderDto(
     @SerializedName("travel_pace") val travelPace: String = "Moderate",
     @SerializedName("helmet_gear_confirmed") val helmetGearConfirmed: Boolean = false,
     @SerializedName("rating") val rating: Double = 5.0,
-    @SerializedName("review_count") val reviewCount: Int = 0
+    @SerializedName("review_count") val reviewCount: Int = 0,
+    @SerializedName("trust_score") val trustScore: Double? = null,
+    @SerializedName("trust_label") val trustLabel: String? = null
 ) {
     val is_verified: Boolean get() = isVerified
     val motorcycle_brand_model: String get() = motorcycleBrandModel
@@ -56,7 +62,9 @@ data class RideRequestReceiverDto(
     @SerializedName("motorcycle_cc") val motorcycleCc: Int = 350,
     @SerializedName("riding_experience") val ridingExperience: String = "Intermediate",
     @SerializedName("rating") val rating: Double = 5.0,
-    @SerializedName("review_count") val reviewCount: Int = 0
+    @SerializedName("review_count") val reviewCount: Int = 0,
+    @SerializedName("trust_score") val trustScore: Double? = null,
+    @SerializedName("trust_label") val trustLabel: String? = null
 ) {
     val is_verified: Boolean get() = isVerified
     val motorcycle_brand_model: String get() = motorcycleBrandModel

@@ -10,7 +10,10 @@ enum class RiderMarkerType {
     CURRENT_USER,
     PARTNER_ORANGE,
     PARTNER_GREEN,
-    PARTNER_PURPLE
+    PARTNER_PURPLE,
+    PARTNER_CYAN,
+    PARTNER_PINK,
+    PARTNER_AMBER
 }
 
 object MotorcycleMarkerHelper {
@@ -21,6 +24,96 @@ object MotorcycleMarkerHelper {
     fun normalizeBearing5(bearing: Float): Int {
         val norm = ((bearing % 360f) + 360f) % 360f
         return ((norm / 5f).toInt() * 5) % 360
+    }
+
+    /**
+     * Renders a circular rider profile-picture marker with a contrasting border and live/stale dot,
+     * falling back cleanly to consistent colored initials when no uploaded photo is available.
+     */
+    fun getProfileAvatarMarkerBitmap(
+        name: String,
+        avatarBitmap: Bitmap?,
+        isOnline: Boolean,
+        ringColorHex: String
+    ): Bitmap {
+        val photoHash = avatarBitmap?.let { "${it.width}x${it.height}_${System.identityHashCode(it)}" } ?: "none"
+        val cacheKey = "av_${name}_${photoHash}_${isOnline}_$ringColorHex"
+        bitmapCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
+
+        val size = 116
+        val cx = size / 2f
+        val cy = size / 2f
+        val radius = 44f
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val ringColor = try {
+            Color.parseColor(ringColorHex)
+        } catch (_: Throwable) {
+            Color.parseColor("#2563EB")
+        }
+
+        // Subtle drop shadow
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(90, 0, 0, 0)
+            maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
+        }
+        canvas.drawCircle(cx, cy + 3f, radius + 4f, shadowPaint)
+
+        // Outer white + colored ring
+        canvas.drawCircle(cx, cy, radius + 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        canvas.drawCircle(cx, cy, radius + 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ringColor })
+
+        if (avatarBitmap != null && !avatarBitmap.isRecycled) {
+            val scaled = Bitmap.createScaledBitmap(avatarBitmap, (radius * 2).toInt(), (radius * 2).toInt(), true)
+            val shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val matrix = Matrix()
+            matrix.setTranslate(cx - radius, cy - radius)
+            shader.setLocalMatrix(matrix)
+            val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
+            canvas.drawCircle(cx, cy, radius - 1f, imgPaint)
+        } else {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    cx - radius, cy - radius, cx + radius, cy + radius,
+                    ringColor, Color.parseColor("#0F172A"), Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, radius - 1f, bgPaint)
+
+            val initials = name.trim()
+                .split(Regex("\\s+"))
+                .filter { it.isNotEmpty() }
+                .take(2)
+                .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                .joinToString("")
+                .ifEmpty { "R" }
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 32f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val fm = textPaint.fontMetrics
+            val textY = cy - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(initials, cx, textY, textPaint)
+        }
+
+        // Live GPS status dot (bottom-right)
+        val dotX = cx + radius * 0.72f
+        val dotY = cy + radius * 0.72f
+        canvas.drawCircle(dotX, dotY, 11f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B1120") })
+        canvas.drawCircle(
+            dotX,
+            dotY,
+            8f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (isOnline) Color.parseColor("#10B981") else Color.parseColor("#94A3B8")
+            }
+        )
+
+        bitmapCache.put(cacheKey, bitmap)
+        return bitmap
     }
 
     fun getMotorcycleBitmap(
@@ -382,6 +475,9 @@ object MotorcycleMarkerHelper {
             RiderMarkerType.PARTNER_ORANGE -> Color.parseColor("#FF6D00") to Color.parseColor("#FFAB00")
             RiderMarkerType.PARTNER_GREEN -> Color.parseColor("#00E676") to Color.parseColor("#00B0FF")
             RiderMarkerType.PARTNER_PURPLE -> Color.parseColor("#C51162") to Color.parseColor("#7C4DFF")
+            RiderMarkerType.PARTNER_CYAN -> Color.parseColor("#0891B2") to Color.parseColor("#22D3EE")
+            RiderMarkerType.PARTNER_PINK -> Color.parseColor("#DB2777") to Color.parseColor("#F472B6")
+            RiderMarkerType.PARTNER_AMBER -> Color.parseColor("#D97706") to Color.parseColor("#FBBF24")
         }
 
         // ==========================================
@@ -651,6 +747,9 @@ object MotorcycleMarkerHelper {
             RiderMarkerType.PARTNER_ORANGE -> Color.parseColor("#FF9100")
             RiderMarkerType.PARTNER_GREEN -> Color.parseColor("#10B981")
             RiderMarkerType.PARTNER_PURPLE -> Color.parseColor("#A855F7")
+            RiderMarkerType.PARTNER_CYAN -> Color.parseColor("#06B6D4")
+            RiderMarkerType.PARTNER_PINK -> Color.parseColor("#EC4899")
+            RiderMarkerType.PARTNER_AMBER -> Color.parseColor("#F59E0B")
         }
 
         canvas.drawCircle(cx, cy, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })

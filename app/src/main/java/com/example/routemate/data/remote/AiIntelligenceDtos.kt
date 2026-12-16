@@ -16,24 +16,145 @@ data class AiModelInfoDto(
 
 data class LearnedMatchRiderDto(
     @SerializedName("user_id") val userId: Int = 0,
-    @SerializedName("full_name") val fullName: String = "Rider",
+    @SerializedName("full_name") val fullName: String = "",
     @SerializedName("avatar_url") val avatarUrl: String? = null,
-    @SerializedName("city") val city: String = "India",
+    @SerializedName("city") val city: String = "",
     @SerializedName("is_verified") val isVerified: Boolean = false,
-    @SerializedName("motorcycle") val motorcycle: String = "Motorcycle",
-    @SerializedName("motorcycle_cc") val motorcycleCc: Int = 350,
-    @SerializedName("experience") val experience: String = "Intermediate",
-    @SerializedName("destination") val destination: String = "Open Route",
-    @SerializedName("budget") val budget: Int = 5000,
-    @SerializedName("compatibility_percentage") val compatibilityPercentage: Int = 65,
-    @SerializedName("probability") val probability: Double = 0.65,
+    @SerializedName("is_email_verified") val isEmailVerified: Boolean = false,
+    @SerializedName("motorcycle") val motorcycle: String = "",
+    @SerializedName("motorcycle_cc") val motorcycleCc: Int = 0,
+    @SerializedName("experience") val experience: String = "",
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("travel_date") val travelDate: String = "",
+    @SerializedName("budget") val budget: Int = 0,
+    @SerializedName("compatibility_percentage") val compatibilityPercentage: Int = 0,
+    @SerializedName("probability") val probability: Double = 0.0,
     @SerializedName("behaviour_score") val behaviourScore: Int? = null,
+    @SerializedName("trust_status") val trustStatus: String = "New Rider – Not Enough Feedback",
+    @SerializedName("has_sufficient_trust_history") val hasSufficientTrustHistory: Boolean = false,
+    @SerializedName("feedback_count") val feedbackCount: Int = 0,
+    @SerializedName("positive_count") val positiveCount: Int = 0,
+    @SerializedName("neutral_count") val neutralCount: Int = 0,
+    @SerializedName("negative_count") val negativeCount: Int = 0,
+    @SerializedName("trust_evidence") val trustEvidence: List<String> = emptyList(),
+    @SerializedName("trust_needed") val trustNeeded: String? = null,
+    @SerializedName("matching_preferences") val matchingPreferences: List<String> = emptyList(),
+    @SerializedName("differences") val differences: List<String> = emptyList(),
+    @SerializedName("potential_challenges") val potentialChallenges: List<String> = emptyList(),
+    @SerializedName("missing_info") val missingInfo: List<String> = emptyList(),
+    @SerializedName("explanation") val explanation: String = "",
+    @SerializedName("factors_compared") val factorsCompared: Int = 0,
     @SerializedName("reasons") val reasons: List<String> = emptyList()
 )
 
 data class LearnedCompatibilityResponseDto(
     @SerializedName("model_info") val modelInfo: AiModelInfoDto = AiModelInfoDto(),
     @SerializedName("matches") val matches: List<LearnedMatchRiderDto> = emptyList()
+)
+
+data class FeedbackPartnerDto(
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("full_name") val fullName: String = "",
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("is_verified") val isVerified: Boolean = false,
+    @SerializedName("motorcycle") val motorcycle: String = "",
+    @SerializedName("motorcycle_cc") val motorcycleCc: Int = 0,
+    @SerializedName("team_role") val teamRole: String = "Member",
+    @SerializedName("already_rated") val alreadyRated: Boolean = false
+)
+
+data class TeamFeedbackTargetsResponseDto(
+    @SerializedName("team_id") val teamId: Int = 0,
+    @SerializedName("team_name") val teamName: String = "",
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("dates") val dates: String = "",
+    @SerializedName("partners") val partners: List<FeedbackPartnerDto> = emptyList()
+)
+
+data class CreateFeedbackRequest(
+    @SerializedName("reviewed_user_id") val reviewedUserId: Int,
+    @SerializedName("team_id") val teamId: Int? = null,
+    @SerializedName("rating") val rating: Float,
+    @SerializedName("punctuality_rating") val punctualityRating: Int? = null,
+    @SerializedName("safety_rating") val safetyRating: Int? = null,
+    @SerializedName("cooperation_rating") val cooperationRating: Int? = null,
+    @SerializedName("pace_rating") val paceRating: Int? = null,
+    @SerializedName("communication_rating") val communicationRating: Int? = null,
+    @SerializedName("punctual") val punctual: Boolean? = null,
+    @SerializedName("followed_safety") val followedSafety: Boolean? = null,
+    @SerializedName("cooperative") val cooperative: Boolean? = null,
+    @SerializedName("comfortable_pace") val comfortablePace: Boolean? = null,
+    @SerializedName("responsible") val responsible: Boolean? = null,
+    @SerializedName("review_text") val reviewText: String
+)
+
+data class EligiblePendingPartnerDto(
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("full_name") val fullName: String = "",
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("is_verified") val isVerified: Boolean = false,
+    @SerializedName("motorcycle") val motorcycle: String = "",
+    @SerializedName("motorcycle_cc") val motorcycleCc: Int = 0,
+    @SerializedName("team_id") val teamId: Int? = null,
+    @SerializedName("team_name") val teamName: String = "",
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("dates") val dates: String = "",
+    @SerializedName("connection_status") val connectionStatus: String = "CONNECTED",
+    @SerializedName("feedback_type") val feedbackType: String = "partner_feedback",
+    @SerializedName("trust_score") val trustScore: Int? = null,
+    @SerializedName("trust_label") val trustLabel: String = "Not enough feedback yet"
+)
+
+data class SubmittedFeedbackItemDto(
+    @SerializedName("review_id") val reviewId: Int = 0,
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("full_name") val fullName: String = "",
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("team_id") val teamId: Int? = null,
+    @SerializedName("team_name") val teamName: String = "",
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("dates") val dates: String = "",
+    @SerializedName("feedback_type") val feedbackType: String = "partner_feedback",
+    @SerializedName("rating") val rating: Double = 0.0,
+    @SerializedName("sentiment") val sentiment: String = "neutral",
+    @SerializedName("topics") val topics: List<String> = emptyList(),
+    @SerializedName("review_text") val reviewText: String = "",
+    @SerializedName("created_at") val createdAt: String = ""
+)
+
+data class IneligibleConnectionDto(
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("full_name") val fullName: String = "",
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("reason") val reason: String = ""
+)
+
+data class EligibleFeedbackPartnersResponseDto(
+    @SerializedName("pending_feedback") val pendingFeedback: List<EligiblePendingPartnerDto> = emptyList(),
+    @SerializedName("submitted_feedback") val submittedFeedback: List<SubmittedFeedbackItemDto> = emptyList(),
+    @SerializedName("ineligible_connections") val ineligibleConnections: List<IneligibleConnectionDto> = emptyList()
+)
+
+data class RiderTrustSummaryDto(
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("trust_score") val trustScore: Int? = null,
+    @SerializedName("trust_label") val trustLabel: String = "Not enough feedback yet",
+    @SerializedName("has_sufficient_feedback") val hasSufficientFeedback: Boolean = false,
+    @SerializedName("feedback_count") val feedbackCount: Int = 0,
+    @SerializedName("positive_count") val positiveCount: Int = 0,
+    @SerializedName("neutral_count") val neutralCount: Int = 0,
+    @SerializedName("negative_count") val negativeCount: Int = 0,
+    @SerializedName("avg_rating") val avgRating: Double? = null,
+    @SerializedName("safety_score") val safetyScore: Int? = null,
+    @SerializedName("topics") val topics: List<String> = emptyList()
+)
+
+data class FeedbackSubmitResponseDto(
+    @SerializedName("review_id") val reviewId: Int = 0,
+    @SerializedName("sentiment") val sentiment: String = "neutral",
+    @SerializedName("topics") val topics: List<String> = emptyList(),
+    @SerializedName("trust_summary") val trustSummary: RiderTrustSummaryDto? = null
 )
 
 // 2. Best-Time-to-Ride Prediction DTOs
@@ -356,4 +477,110 @@ data class MeetingPointPredictionResponseDto(
     @SerializedName("group_split_warning") val groupSplitWarning: Boolean = false,
     @SerializedName("predictions") val predictions: List<RiderArrivalPredictionDto> = emptyList(),
     @SerializedName("message") val message: String? = null
+)
+
+// --- NEW 7 AI INTELLIGENCE MODULES ---
+
+data class FuelCalculatorResponseDto(
+    @SerializedName("start_location") val startLocation: String = "",
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("distance_km") val distanceKm: Double = 0.0,
+    @SerializedName("distance_source") val distanceSource: String = "osrm_route",
+    @SerializedName("motorcycle_model") val motorcycleModel: String = "",
+    @SerializedName("mileage_km_per_l") val mileageKmPerL: Double = 0.0,
+    @SerializedName("petrol_price") val petrolPrice: Double = 0.0,
+    @SerializedName("riders") val riders: Int = 1,
+    @SerializedName("fuel_required_litres") val fuelRequiredLitres: Double = 0.0,
+    @SerializedName("per_rider_fuel_cost") val perRiderFuelCost: Double = 0.0,
+    @SerializedName("group_fuel_litres") val groupFuelLitres: Double = 0.0,
+    @SerializedName("group_total_fuel_cost") val groupTotalFuelCost: Double = 0.0,
+    @SerializedName("estimated_fuel_stops") val estimatedFuelStops: Int = 0,
+    @SerializedName("explanation") val explanation: String = ""
+)
+
+data class PreRideChecklistItemDto(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("category") val category: String = "",
+    @SerializedName("label") val label: String = "",
+    @SerializedName("important") val important: Boolean = false,
+    @SerializedName("checked") val checked: Boolean = false
+)
+
+data class PreRideChecklistResponseDto(
+    @SerializedName("items") val items: List<PreRideChecklistItemDto> = emptyList(),
+    @SerializedName("completed_count") val completedCount: Int = 0,
+    @SerializedName("total_count") val totalCount: Int = 0,
+    @SerializedName("completion_percentage") val completionPercentage: Int = 0,
+    @SerializedName("incomplete_important_items") val incompleteImportantItems: List<String> = emptyList(),
+    @SerializedName("readiness_summary") val readinessSummary: String = "",
+    @SerializedName("updated_at") val updatedAt: String? = null
+)
+
+data class WeatherAdvisorDepartureWindowDto(
+    @SerializedName("window") val window: String = "",
+    @SerializedName("temp_c") val tempC: Double = 0.0,
+    @SerializedName("rain_probability") val rainProbability: Int = 0,
+    @SerializedName("wind_kmh") val windKmh: Double = 0.0,
+    @SerializedName("recommended") val recommended: Boolean = false
+)
+
+data class WeatherAdvisorResponseDto(
+    @SerializedName("forecast_available") val forecastAvailable: Boolean = false,
+    @SerializedName("start_location") val startLocation: String = "",
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("travel_date") val travelDate: String = "",
+    @SerializedName("departure_time") val departureTime: String = "",
+    @SerializedName("temp_min_c") val tempMinC: Double = 0.0,
+    @SerializedName("temp_max_c") val tempMaxC: Double = 0.0,
+    @SerializedName("rain_probability_max") val rainProbabilityMax: Int = 0,
+    @SerializedName("wind_speed_max_kmh") val windSpeedMaxKmh: Double = 0.0,
+    @SerializedName("weather_condition") val weatherCondition: String = "",
+    @SerializedName("travel_suitability") val travelSuitability: String = "",
+    @SerializedName("risk_level") val riskLevel: String = "Unknown",
+    @SerializedName("summary") val summary: String = "",
+    @SerializedName("alternative_suggestion") val alternativeSuggestion: String = "",
+    @SerializedName("historical_guidance") val historicalGuidance: String = "",
+    @SerializedName("precautions") val precautions: List<String> = emptyList(),
+    @SerializedName("departure_windows") val departureWindows: List<WeatherAdvisorDepartureWindowDto> = emptyList()
+)
+
+data class BestSeasonMonthDto(
+    @SerializedName("month") val month: String = "",
+    @SerializedName("rating") val rating: String = "",
+    @SerializedName("explanation") val explanation: String = ""
+)
+
+data class BestSeasonResponseDto(
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("start_location") val startLocation: String = "",
+    @SerializedName("preferred_month") val preferredMonth: String = "",
+    @SerializedName("duration_days") val durationDays: Int = 3,
+    @SerializedName("recommended_window") val recommendedWindow: String = "",
+    @SerializedName("less_suitable_months") val lessSuitableMonths: String = "",
+    @SerializedName("temperature_pattern") val temperaturePattern: String = "",
+    @SerializedName("rainfall_pattern") val rainfallPattern: String = "",
+    @SerializedName("altitude_meters") val altitudeMeters: Int = 0,
+    @SerializedName("is_high_altitude") val isHighAltitude: Boolean = false,
+    @SerializedName("historical_summary") val historicalSummary: String = "",
+    @SerializedName("monsoon_and_terrain_notes") val monsoonAndTerrainNotes: String = "",
+    @SerializedName("month_comparison") val monthComparison: List<BestSeasonMonthDto> = emptyList(),
+    @SerializedName("disclaimer") val disclaimer: String = ""
+)
+
+data class GearRecommendationItemDto(
+    @SerializedName("item") val item: String = "",
+    @SerializedName("category") val category: String = "",
+    @SerializedName("group") val group: String = "Essential Gear",
+    @SerializedName("reason") val reason: String = ""
+)
+
+data class GearAdvisorResponseDto(
+    @SerializedName("destination") val destination: String = "",
+    @SerializedName("travel_month") val travelMonth: String = "",
+    @SerializedName("duration_days") val durationDays: Int = 3,
+    @SerializedName("terrain") val terrain: String = "",
+    @SerializedName("expected_weather") val expectedWeather: String = "",
+    @SerializedName("riding_experience") val ridingExperience: String = "",
+    @SerializedName("recommended_gear") val recommendedGear: List<GearRecommendationItemDto> = emptyList(),
+    @SerializedName("safety_disclaimer") val safetyDisclaimer: String = ""
 )

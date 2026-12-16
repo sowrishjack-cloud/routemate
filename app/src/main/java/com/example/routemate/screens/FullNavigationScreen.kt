@@ -12,9 +12,18 @@ import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,11 +35,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,6 +126,9 @@ fun FullNavigationScreen(
     var triggerFitCameraCounter by remember { mutableIntStateOf(1) }
     var showRiderProgressSheet by remember { mutableStateOf(false) }
     var tappedMarkerCallout by remember { mutableStateOf<String?>(null) }
+    var selectedRiderProfile by remember { mutableStateOf<RiderProgress?>(null) }
+    var isTopPanelExpanded by rememberSaveable { mutableStateOf(true) }
+    var topDragAccumulated by remember { mutableFloatStateOf(0f) }
 
     var hasPermission by remember {
         mutableStateOf(
@@ -202,8 +216,15 @@ fun FullNavigationScreen(
             triggerFitCounter = triggerFitCameraCounter,
             onCameraModeChange = { mode -> cameraMode = mode },
             onMapLongPress = { lat, lng -> navViewModel.onMapLongPressed(lat, lng) },
-            onMarkerTapped = { title, snippet ->
-                if (title.contains("Meeting Point", ignoreCase = true) || title.contains("Rider", ignoreCase = true)) {
+            onMarkerTapped = { title, snippet, tappedRiderId ->
+                if (tappedRiderId != null && tappedRiderId > 0) {
+                    val match = uiState.riderProgressList.firstOrNull { it.riderId == tappedRiderId }
+                    if (match != null) {
+                        selectedRiderProfile = match
+                    } else {
+                        showRiderProgressSheet = true
+                    }
+                } else if (title.contains("Meeting Point", ignoreCase = true) || title.contains("Rider", ignoreCase = true)) {
                     showRiderProgressSheet = true
                 }
                 tappedMarkerCallout = if (snippet.isNotBlank()) "$title — $snippet" else title
@@ -211,7 +232,7 @@ fun FullNavigationScreen(
             onMapReady = { mapboxMap -> activeMapInstance = mapboxMap }
         )
 
-        // 2. TOP FLOATING APP BAR + MEETING POINT CARD
+        // 2. TOP COLLAPSIBLE FLOATING APP BAR + MEETING POINT CARD
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -224,10 +245,31 @@ fun FullNavigationScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
+                    .animateContentSize(
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                    )
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { topDragAccumulated = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                topDragAccumulated += dragAmount
+                                if (topDragAccumulated < -36f && isTopPanelExpanded) {
+                                    isTopPanelExpanded = false
+                                    topDragAccumulated = 0f
+                                } else if (topDragAccumulated > 36f && !isTopPanelExpanded) {
+                                    isTopPanelExpanded = true
+                                    topDragAccumulated = 0f
+                                }
+                            }
+                        )
+                    }
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(
+                        horizontal = 14.dp,
+                        vertical = if (isTopPanelExpanded) 10.dp else 6.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (isTopPanelExpanded) 8.dp else 4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -343,114 +385,148 @@ fun FullNavigationScreen(
                         }
                     }
 
-                    // MEETING POINT BAR (Only in MEETING_POINT mode)
-                    if (uiState.entryMode == NavigationEntryMode.MEETING_POINT) {
-                        MeetingPointTopCard(
-                            meetingPoint = meetingPoint,
-                            tripPhase = uiState.tripPhase,
-                            isComputingConvergence = mpState.isComputingConvergence,
-                            noNaturalMergeMessage = mpState.noNaturalMergeMessage,
-                            isMoveMode = mpState.isMoveModeActive,
-                            isReverseGeocoding = mpState.isReverseGeocoding,
-                            isSaving = mpState.isSaving,
-                            canModify = uiState.canModifyMeetingPoint,
-                            hasAccepted = uiState.hasCurrentUserAcceptedMp,
-                            onOpenPicker = { navViewModel.openPickerSheet() },
-                            onAccept = { navViewModel.respondToMeetingPoint(true) },
-                            onReject = { navViewModel.respondToMeetingPoint(false) },
-                            onEdit = { navViewModel.openEditLabelDialog() },
-                            onToggleMove = { navViewModel.toggleMoveMode() },
-                            onClear = { navViewModel.requestClearMeetingPoint() },
-                            onRecompute = { navViewModel.computeConvergenceMeetingPoint() }
-                        )
-                    }
-
-                    // Optional Live Debug Overlay (tap "LIVE GPS • N Riders" to toggle)
-                    if (uiState.showDebugOverlay) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.7f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    "DEBUG: tripId=$tripId | tracked=${uiState.riderProgressList.size} | group=${uiState.connectedRiderCount} | phase=${uiState.tripPhase}",
-                                    color = Cyan,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
+                    // COLLAPSIBLE DETAILS SECTION (Swipe up to collapse, swipe down to expand)
+                    AnimatedVisibility(
+                        visible = isTopPanelExpanded,
+                        enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                        exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // MEETING POINT BAR (Only in MEETING_POINT mode)
+                            if (uiState.entryMode == NavigationEntryMode.MEETING_POINT) {
+                                MeetingPointTopCard(
+                                    meetingPoint = meetingPoint,
+                                    tripPhase = uiState.tripPhase,
+                                    isComputingConvergence = mpState.isComputingConvergence,
+                                    noNaturalMergeMessage = mpState.noNaturalMergeMessage,
+                                    isMoveMode = mpState.isMoveModeActive,
+                                    isReverseGeocoding = mpState.isReverseGeocoding,
+                                    isSaving = mpState.isSaving,
+                                    canModify = uiState.canModifyMeetingPoint,
+                                    hasAccepted = uiState.hasCurrentUserAcceptedMp,
+                                    onOpenPicker = { navViewModel.openPickerSheet() },
+                                    onAccept = { navViewModel.respondToMeetingPoint(true) },
+                                    onReject = { navViewModel.respondToMeetingPoint(false) },
+                                    onEdit = { navViewModel.openEditLabelDialog() },
+                                    onToggleMove = { navViewModel.toggleMoveMode() },
+                                    onClear = { navViewModel.requestClearMeetingPoint() },
+                                    onRecompute = { navViewModel.computeConvergenceMeetingPoint() }
                                 )
-                                uiState.riderProgressList.forEach { r ->
-                                    val distStr = if (r.distanceToMeetingPoint > 1000) String.format("%.1f km", r.distanceToMeetingPoint / 1000.0) else "${r.distanceToMeetingPoint.toInt()} m"
-                                    Text(
-                                        "• ${r.name}: ${r.state.name} • ${r.lastUpdate} • $distStr",
-                                        color = Color.White,
-                                        fontSize = 10.sp
+                            }
+
+                            // Optional Live Debug Overlay (tap "LIVE GPS • N Riders" to toggle)
+                            if (uiState.showDebugOverlay) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            "DEBUG: tripId=$tripId | tracked=${uiState.riderProgressList.size} | group=${uiState.connectedRiderCount} | phase=${uiState.tripPhase}",
+                                            color = Cyan,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        uiState.riderProgressList.forEach { r ->
+                                            val distStr = if (r.distanceToMeetingPoint > 1000) String.format("%.1f km", r.distanceToMeetingPoint / 1000.0) else "${r.distanceToMeetingPoint.toInt()} m"
+                                            Text(
+                                                "• ${r.name}: ${r.state.name} • ${r.lastUpdate} • $distStr",
+                                                color = Color.White,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            tappedMarkerCallout?.let { callout ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(callout, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Close",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp).clickable { tappedMarkerCallout = null }
+                                    )
+                                }
+                            }
+
+                            mpState.error?.let { err ->
+                                Text(err, color = Color(0xFFFCA5A5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            uiState.syncErrorMessage?.let { syncErr ->
+                                Surface(
+                                    color = if (uiState.isAuthError) Color(0xFF991B1B).copy(alpha = 0.85f) else Color(0xFF78350F).copy(alpha = 0.85f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (uiState.isAuthError) Icons.Default.Lock else Icons.Default.WifiOff,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(syncErr, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                            uiState.statusBannerMessage?.let { msg ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Cyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(msg, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Dismiss",
+                                        tint = Cyan,
+                                        modifier = Modifier.size(16.dp).clickable { navViewModel.dismissBanner() }
                                     )
                                 }
                             }
                         }
                     }
 
-                    tappedMarkerCallout?.let { callout ->
-                        Row(
+                    // Drag Handle + Expand/Collapse Indicator
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isTopPanelExpanded = !isTopPanelExpanded }
+                            .padding(top = 2.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(callout, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Close",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp).clickable { tappedMarkerCallout = null }
-                            )
-                        }
-                    }
-
-                    mpState.error?.let { err ->
-                        Text(err, color = Color(0xFFFCA5A5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    uiState.syncErrorMessage?.let { syncErr ->
-                        Surface(
-                            color = if (uiState.isAuthError) Color(0xFF991B1B).copy(alpha = 0.85f) else Color(0xFF78350F).copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (uiState.isAuthError) Icons.Default.Lock else Icons.Default.WifiOff,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(syncErr, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                    uiState.statusBannerMessage?.let { msg ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Cyan.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(msg, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Dismiss",
-                                tint = Cyan,
-                                modifier = Modifier.size(16.dp).clickable { navViewModel.dismissBanner() }
-                            )
-                        }
+                                .width(38.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.45f))
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = if (isTopPanelExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isTopPanelExpanded) "Collapse panel" else "Expand panel",
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -519,6 +595,80 @@ fun FullNavigationScreen(
                 cameraMode = MapCameraMode.VIEW_FULL_ROUTE
                 triggerFitCameraCounter++
             }
+        }
+
+        selectedRiderProfile?.let { rider ->
+            AlertDialog(
+                onDismissRequest = { selectedRiderProfile = null },
+                containerColor = Color(0xFF0F172A),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        com.example.routemate.components.RiderAvatar(
+                            name = rider.name,
+                            avatarUrl = rider.avatarUrl,
+                            size = 48.dp,
+                            borderColor = Cyan
+                        )
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = rider.name,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp
+                                )
+                                if (rider.isVerified) {
+                                    Icon(
+                                        Icons.Default.Verified,
+                                        contentDescription = "Verified Rider",
+                                        tint = Cyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = rider.membershipStatus,
+                                color = Cyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val bikeLabel = buildString {
+                            append(rider.motorcycle?.takeIf { it.isNotBlank() } ?: "Motorcycle not specified")
+                            if (rider.motorcycleCc != null && rider.motorcycleCc > 0) {
+                                append(" (${rider.motorcycleCc}cc)")
+                            }
+                        }
+                        Text("Motorcycle: $bikeLabel", color = Color(0xFFE2E8F0), fontSize = 13.sp)
+                        if (!rider.cityState.isNullOrBlank()) {
+                            Text("Location: ${rider.cityState}", color = Color(0xFF94A3B8), fontSize = 13.sp)
+                        }
+                        Text("Speed: ${rider.speed.toInt()} km/h", color = Color(0xFFE2E8F0), fontSize = 13.sp)
+                        Text(
+                            text = if (rider.isOnline) "GPS Status: Live" else "GPS Status: Offline / Stale",
+                            color = if (rider.isOnline) Color(0xFF34D399) else Color(0xFFFBBF24),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text("Last Update: ${rider.lastUpdate}", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { selectedRiderProfile = null }) {
+                        Text("Close", color = Cyan, fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
         }
 
         // 4. LOADING & ERROR OVERLAY
@@ -1303,7 +1453,7 @@ private fun MapLibreNavView(
     triggerFitCounter: Int,
     onCameraModeChange: (MapCameraMode) -> Unit,
     onMapLongPress: (Double, Double) -> Unit,
-    onMarkerTapped: (String, String) -> Unit,
+    onMarkerTapped: (String, String, Int?) -> Unit,
     onMapReady: (MapLibreMap) -> Unit
 ) {
     val context = LocalContext.current
@@ -1314,12 +1464,47 @@ private fun MapLibreNavView(
     var lastHandledFitCounter by remember { mutableIntStateOf(0) }
     var mapCameraBearing by remember { mutableFloatStateOf(0f) }
 
-    // Stable icon signature cache so style.addImage only reloads when name/speed/bearing/online changes
+    // Stable icon signature cache so style.addImage only reloads when avatar/online/color changes
     val imageSignatureCache = remember { mutableMapOf<String, String>() }
+    // Cached downloaded rider avatar Bitmaps keyed by riderId
+    val loadedAvatars = remember { mutableStateMapOf<Int, android.graphics.Bitmap>() }
+    val loadedAvatarUrls = remember { mutableMapOf<Int, String>() }
     // Smoothed rider coordinates per key ("self" or "rider_<id>")
     val displayedPositions = remember { mutableMapOf<String, LatLng>() }
     val latestLongPress by rememberUpdatedState(onMapLongPress)
     val latestMarkerTap by rememberUpdatedState(onMarkerTapped)
+
+    // Asynchronously fetch & cache rider profile pictures via Coil (never blocking UI thread)
+    LaunchedEffect(riderProgressList) {
+        val loader = coil.ImageLoader(context)
+        riderProgressList.forEach { r ->
+            val raw = r.avatarUrl?.trim()
+            if (!raw.isNullOrBlank() && !raw.startsWith("ic_avatar_")) {
+                val resolved = com.example.routemate.data.remote.RetrofitClient.resolveMediaUrl(raw)
+                if (!resolved.isNullOrBlank() && loadedAvatarUrls[r.riderId] != resolved) {
+                    loadedAvatarUrls[r.riderId] = resolved
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val req = coil.request.ImageRequest.Builder(context)
+                                .data(resolved)
+                                .allowHardware(false)
+                                .size(128)
+                                .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                                .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                                .build()
+                            val res = loader.execute(req)
+                            val bmp = (res.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                            if (bmp != null) {
+                                loadedAvatars[r.riderId] = bmp
+                            }
+                        } catch (_: Throwable) {
+                            // Keep clean initials fallback on failure
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -1381,8 +1566,8 @@ private fun MapLibreNavView(
         }
     }
 
-    // Smoothly interpolate all 3D motorcycle markers across 3-second polls & GPS movements
-    LaunchedEffect(loadedStyle, riderProgressList, currentGps, mapCameraBearing) {
+    // Smoothly interpolate all circular rider avatar markers across 3-second polls & GPS movements
+    LaunchedEffect(loadedStyle, riderProgressList, currentGps, loadedAvatars.size) {
         val style = loadedStyle ?: return@LaunchedEffect
         val map = maplibreMapInstance ?: return@LaunchedEffect
         ensureNavStyleLayers(style)
@@ -1427,7 +1612,7 @@ private fun MapLibreNavView(
                 riderProgressList = riderProgressList,
                 currentGps = currentGps,
                 displayedPositions = displayedPositions,
-                mapCameraBearing = currentBearing,
+                loadedAvatars = loadedAvatars,
                 imageSignatureCache = imageSignatureCache
             )
         } else {
@@ -1447,7 +1632,7 @@ private fun MapLibreNavView(
                     riderProgressList = riderProgressList,
                     currentGps = currentGps,
                     displayedPositions = displayedPositions,
-                    mapCameraBearing = map.cameraPosition.bearing.toFloat(),
+                    loadedAvatars = loadedAvatars,
                     imageSignatureCache = imageSignatureCache
                 )
                 kotlinx.coroutines.delay(45L)
@@ -1517,7 +1702,8 @@ private fun MapLibreNavView(
                             if (feature != null) {
                                 val title = feature.getStringProperty("title") ?: "Marker"
                                 val snippet = feature.getStringProperty("snippet") ?: ""
-                                latestMarkerTap(title, snippet)
+                                val riderIdProp = if (feature.hasProperty("rider_id")) feature.getNumberProperty("rider_id")?.toInt() else null
+                                latestMarkerTap(title, snippet, riderIdProp)
                                 true
                             } else {
                                 false
@@ -1571,7 +1757,7 @@ private fun MapLibreNavView(
                                 riderProgressList = riderProgressList,
                                 currentGps = currentGps,
                                 displayedPositions = displayedPositions,
-                                mapCameraBearing = mapboxMap.cameraPosition.bearing.toFloat(),
+                                loadedAvatars = loadedAvatars,
                                 imageSignatureCache = imageSignatureCache
                             )
                         }
@@ -1868,40 +2054,50 @@ private fun updateRiderSymbolLayers(
     riderProgressList: List<RiderProgress>,
     currentGps: RiderGpsData,
     displayedPositions: Map<String, LatLng>,
-    mapCameraBearing: Float,
+    loadedAvatars: Map<Int, android.graphics.Bitmap>,
     imageSignatureCache: MutableMap<String, String>
 ) {
     try {
-        val partnerColors = listOf(
-            RiderMarkerType.PARTNER_ORANGE,
-            RiderMarkerType.PARTNER_GREEN,
-            RiderMarkerType.PARTNER_PURPLE
+        val partnerRingColors = listOf(
+            "#EA580C", "#16A34A", "#9333EA", "#0891B2", "#DB2777", "#D97706"
         )
 
         val partnerFeatures = mutableListOf<Feature>()
         val remoteRiders = riderProgressList.filter { !it.isCurrentUser && it.lat != 0.0 && it.lng != 0.0 }
+        val occupiedPoints = mutableListOf<Pair<Double, Double>>()
+        if (currentGps.latitude != 0.0 && currentGps.longitude != 0.0) {
+            occupiedPoints.add(currentGps.latitude to currentGps.longitude)
+        }
+
         remoteRiders.forEachIndexed { idx, r ->
-            val markerType = partnerColors[idx % partnerColors.size]
-            val relBearing = r.heading - mapCameraBearing
-            val quantizedBearing = MotorcycleMarkerHelper.normalizeBearing5(relBearing)
+            val ringColor = partnerRingColors[abs(r.riderId) % partnerRingColors.size]
+            val avatarBmp = loadedAvatars[r.riderId]
+            val photoSig = avatarBmp?.let { System.identityHashCode(it) } ?: 0
             val iconId = "rider_icon_${r.riderId}"
-            val sig = "${r.name}_${r.speed.toInt()}_${quantizedBearing}_${r.isOnline}_$markerType"
-            if (imageSignatureCache[iconId] != sig) {
-                val bmp = MotorcycleMarkerHelper.getMotorcycleBitmap(
+            val sig = "${r.name}_${photoSig}_${r.isOnline}_$ringColor"
+            if (style.getImage(iconId) == null || imageSignatureCache[iconId] != sig) {
+                val bmp = MotorcycleMarkerHelper.getProfileAvatarMarkerBitmap(
                     name = r.name,
-                    speedKmh = r.speed,
-                    bearing = quantizedBearing.toFloat(),
+                    avatarBitmap = avatarBmp,
                     isOnline = r.isOnline,
-                    type = markerType
+                    ringColorHex = ringColor
                 )
                 style.addImage(iconId, bmp)
                 imageSignatureCache[iconId] = sig
             }
 
-            val pt = displayedPositions["rider_${r.riderId}"] ?: LatLng(r.lat, r.lng)
+            val basePt = displayedPositions["rider_${r.riderId}"] ?: LatLng(r.lat, r.lng)
+            val isOverlapping = occupiedPoints.any { (olat, olon) ->
+                abs(olat - basePt.latitude) < 0.00015 && abs(olon - basePt.longitude) < 0.00015
+            }
+            val displayLat = if (isOverlapping) basePt.latitude + 0.00012 * kotlin.math.cos(idx * 1.1) else basePt.latitude
+            val displayLon = if (isOverlapping) basePt.longitude + 0.00012 * kotlin.math.sin(idx * 1.1) else basePt.longitude
+            occupiedPoints.add(displayLat to displayLon)
+
             partnerFeatures.add(
-                Feature.fromGeometry(Point.fromLngLat(pt.longitude, pt.latitude)).apply {
+                Feature.fromGeometry(Point.fromLngLat(displayLon, displayLat)).apply {
                     addStringProperty("icon_id", iconId)
+                    addNumberProperty("rider_id", r.riderId)
                     addStringProperty("title", "Rider: ${r.name}")
                     addStringProperty(
                         "snippet",
@@ -1915,17 +2111,19 @@ private fun updateRiderSymbolLayers(
         val selfFeatures = mutableListOf<Feature>()
         if (currentGps.latitude != 0.0 && currentGps.longitude != 0.0) {
             val pt = displayedPositions["self"] ?: LatLng(currentGps.latitude, currentGps.longitude)
-            val relBearing = currentGps.bearing - mapCameraBearing
-            val quantizedBearing = MotorcycleMarkerHelper.normalizeBearing5(relBearing)
+            val selfProgress = riderProgressList.firstOrNull { it.isCurrentUser }
+            val selfId = selfProgress?.riderId ?: 0
+            val selfAvatar = if (selfId > 0) loadedAvatars[selfId] else null
+            val selfName = selfProgress?.name?.takeIf { it.isNotBlank() } ?: "You"
+            val selfPhotoSig = selfAvatar?.let { System.identityHashCode(it) } ?: 0
             val selfIconId = "rider_icon_self"
-            val sig = "You_${currentGps.speedKmh.toInt()}_${quantizedBearing}_${currentGps.isGpsActive}"
-            if (imageSignatureCache[selfIconId] != sig) {
-                val bmp = MotorcycleMarkerHelper.getMotorcycleBitmap(
-                    name = "You",
-                    speedKmh = currentGps.speedKmh,
-                    bearing = quantizedBearing.toFloat(),
+            val sig = "${selfName}_${selfPhotoSig}_${currentGps.isGpsActive}"
+            if (style.getImage(selfIconId) == null || imageSignatureCache[selfIconId] != sig) {
+                val bmp = MotorcycleMarkerHelper.getProfileAvatarMarkerBitmap(
+                    name = selfName,
+                    avatarBitmap = selfAvatar,
                     isOnline = currentGps.isGpsActive,
-                    type = RiderMarkerType.CURRENT_USER
+                    ringColorHex = "#2563EB"
                 )
                 style.addImage(selfIconId, bmp)
                 imageSignatureCache[selfIconId] = sig
@@ -1933,7 +2131,8 @@ private fun updateRiderSymbolLayers(
             selfFeatures.add(
                 Feature.fromGeometry(Point.fromLngLat(pt.longitude, pt.latitude)).apply {
                     addStringProperty("icon_id", selfIconId)
-                    addStringProperty("title", "You")
+                    if (selfId > 0) addNumberProperty("rider_id", selfId)
+                    addStringProperty("title", selfName)
                     addStringProperty("snippet", "${currentGps.speedKmh.toInt()} km/h")
                 }
             )

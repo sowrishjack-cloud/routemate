@@ -34,6 +34,20 @@ class RideRequestViewModel(
 
     init {
         loadPendingCount()
+        SessionManager.getInstanceOrNull()?.let { sm ->
+            viewModelScope.launch {
+                var lastUserId = sm.getUserId()
+                sm.userIdFlow.collect { newUserId ->
+                    if (newUserId != lastUserId) {
+                        lastUserId = newUserId
+                        _uiState.value = RideRequestUiState()
+                        if (newUserId > 0) {
+                            loadPendingCount()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun loadPendingCount() {
@@ -154,7 +168,11 @@ class RideRequestViewModel(
     fun sendRideRequest(
         receiverId: Int,
         startLocation: String,
+        startLat: Double? = null,
+        startLng: Double? = null,
         destination: String,
+        destLat: Double? = null,
+        destLng: Double? = null,
         travelDate: String,
         proposedBudget: Int,
         message: String,
@@ -167,7 +185,11 @@ class RideRequestViewModel(
             val result = repository.createRideRequest(
                 receiverId = receiverId,
                 startLocation = startLocation,
+                startLat = startLat,
+                startLng = startLng,
                 destination = destination,
+                destLat = destLat,
+                destLng = destLng,
                 travelDate = travelDate,
                 proposedBudget = proposedBudget,
                 message = message,

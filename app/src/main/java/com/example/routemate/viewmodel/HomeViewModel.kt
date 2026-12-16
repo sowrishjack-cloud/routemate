@@ -34,6 +34,18 @@ class HomeViewModel(
 
     init {
         loadHomeFeed()
+        com.example.routemate.data.remote.SessionManager.getInstanceOrNull()?.let { sm ->
+            viewModelScope.launch {
+                var lastUserId = sm.getUserId()
+                sm.userIdFlow.collect { newUserId ->
+                    if (newUserId != lastUserId) {
+                        lastUserId = newUserId
+                        _uiState.value = HomeUiState(isLoading = true)
+                        loadHomeFeed()
+                    }
+                }
+            }
+        }
     }
 
     fun loadHomeFeed() {

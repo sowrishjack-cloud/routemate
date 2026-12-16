@@ -32,6 +32,18 @@ class TeamsViewModel(
 
     init {
         loadTeams()
+        com.example.routemate.data.remote.SessionManager.getInstanceOrNull()?.let { sm ->
+            viewModelScope.launch {
+                var lastUserId = sm.getUserId()
+                sm.userIdFlow.collect { newUserId ->
+                    if (newUserId != lastUserId) {
+                        lastUserId = newUserId
+                        _uiState.value = TeamsUiState(isLoading = true)
+                        loadTeams(force = true)
+                    }
+                }
+            }
+        }
     }
 
     fun loadTeams(force: Boolean = false) {
@@ -131,7 +143,7 @@ class TeamsViewModel(
                 destination = destination,
                 startingPoint = startingPoint,
                 dates = dates,
-                route = if (route.isNotBlank()) route else "$startingPoint - $destination",
+                route = route.takeIf { it.isNotBlank() },
                 budget = budget,
                 target = target,
                 level = level,

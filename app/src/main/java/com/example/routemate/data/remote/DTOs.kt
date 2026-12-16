@@ -98,6 +98,16 @@ data class RiderDto(
     @SerializedName("meetingPoint") val meetingPoint: String? = "Starting Point",
     @SerializedName("riderCount") val riderCount: String? = "1 rider",
     @SerializedName("avatarUrl") val avatarUrl: String? = null,
+    @SerializedName("avatar_url") val avatarUrlSnake: String? = null,
+    @SerializedName("cityState") val cityState: String? = null,
+    @SerializedName("motorcycleBrand") val motorcycleBrand: String? = null,
+    @SerializedName("motorcycleModel") val motorcycleModel: String? = null,
+    @SerializedName("motorcycleBrandModel") val motorcycleBrandModel: String? = null,
+    @SerializedName("motorcycleCc") val motorcycleCc: Int? = null,
+    @SerializedName("ridingStyles") val ridingStyles: List<String>? = null,
+    @SerializedName("yearsExperience") val yearsExperience: Int? = null,
+    @SerializedName("compatibilityScore") val compatibilityScore: Int? = null,
+    @SerializedName("compatibilityLabel") val compatibilityLabel: String? = null,
     @SerializedName("isVerified") val isVerified: Boolean = false,
     @SerializedName("trustScore") val trustScore: Int? = null,
     @SerializedName("trustTags") val trustTags: List<String>? = null,
@@ -119,6 +129,13 @@ data class RiderDto(
 }
 
 // Team DTO
+data class TeamJoinedMemberDto(
+    @SerializedName("user_id") val userId: Int = 0,
+    @SerializedName("full_name") val fullName: String = "",
+    @SerializedName("avatar_url") val avatarUrl: String? = null,
+    @SerializedName("is_verified") val isVerified: Boolean = false
+)
+
 data class TeamDto(
     @SerializedName("id") val id: String? = "1",
     @SerializedName("name") val name: String? = "Riding Crew",
@@ -137,11 +154,14 @@ data class TeamDto(
     @SerializedName("status") val status: String? = "open",
     @SerializedName("leader_id") val leaderId: Int? = null,
     @SerializedName("leaderName") val leaderName: String? = null,
+    @SerializedName("leaderAvatar") val leaderAvatar: String? = null,
+    @SerializedName("availableSeats") val availableSeats: Int? = null,
     @SerializedName("leaderIsVerified") val leaderIsVerified: Boolean = false,
     @SerializedName("isMember") val isMember: Boolean = false,
     @SerializedName("isRequested") val isRequested: Boolean = false,
     @SerializedName("membershipStatus") val membershipStatus: String? = "none",
-    @SerializedName("imageUrl") val imageUrl: String? = null
+    @SerializedName("imageUrl") val imageUrl: String? = null,
+    @SerializedName("joined_members") val joinedMembers: List<TeamJoinedMemberDto> = emptyList()
 ) {
     val safeId: String get() = id ?: "1"
     val safeName: String get() = if (name.isNullOrBlank()) "Riding Crew" else name
@@ -380,11 +400,39 @@ data class LearningResourceDto(
 // Notification DTO
 data class NotificationDto(
     @SerializedName("id") val id: Int = 0,
+    @SerializedName("actor_user_id") val actorUserId: Int? = null,
+    @SerializedName("actor_name") val actorName: String? = null,
+    @SerializedName("actor_avatar") val actorAvatar: String? = null,
     @SerializedName("title") val title: String? = "Notification",
     @SerializedName("message") val message: String? = "",
-    @SerializedName("type") val type: String? = "general",
+    @SerializedName("type") val type: String? = "system",
+    @SerializedName("team_id") val teamId: Int? = null,
+    @SerializedName("trip_id") val tripId: Int? = null,
+    @SerializedName("request_id") val requestId: Int? = null,
+    @SerializedName("action_route") val actionRoute: String? = null,
     @SerializedName("is_read") val isRead: Int = 0,
     @SerializedName("created_at") val createdAt: String? = ""
+)
+
+data class UnreadCountDto(
+    @SerializedName("unread_count") val unreadCount: Int = 0
+)
+
+data class RegisterFcmTokenRequest(
+    @SerializedName("fcm_token") val fcmToken: String,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("platform") val platform: String = "android"
+)
+
+data class NotificationPreferencesDto(
+    @SerializedName("new_team") val newTeam: Boolean = true,
+    @SerializedName("team_updates") val teamUpdates: Boolean = true,
+    @SerializedName("ride_requests") val rideRequests: Boolean = true,
+    @SerializedName("partner_updates") val partnerUpdates: Boolean = true,
+    @SerializedName("trip_events") val tripEvents: Boolean = true,
+    @SerializedName("chat_messages") val chatMessages: Boolean = true,
+    @SerializedName("weather_safety") val weatherSafety: Boolean = true,
+    @SerializedName("marketing") val marketing: Boolean = false
 )
 
 // Profile DTO for GET and PUT
@@ -522,7 +570,7 @@ data class CreateTeamRequest(
     @SerializedName("destination") val destination: String,
     @SerializedName("starting_point") val startingPoint: String,
     @SerializedName("dates") val dates: String,
-    @SerializedName("route") val route: String = "",
+    @SerializedName("route") val route: String? = null,
     @SerializedName("budget") val budget: Int = 2500,
     @SerializedName("target") val target: Int = 6,
     @SerializedName("level") val level: String = "All levels",

@@ -139,8 +139,29 @@ interface ApiService {
     @GET("notifications")
     suspend fun getNotifications(): ApiResponse<List<NotificationDto>>
 
+    @GET("notifications/unread-count")
+    suspend fun getUnreadNotificationCount(): ApiResponse<UnreadCountDto>
+
     @PUT("notifications/{id}/read")
     suspend fun markNotificationRead(@Path("id") id: Int): ApiResponse<Unit>
+
+    @PUT("notifications/read-all")
+    suspend fun markAllNotificationsRead(): ApiResponse<Unit>
+
+    @DELETE("notifications/clear")
+    suspend fun clearAllNotifications(): ApiResponse<Unit>
+
+    @POST("notifications/fcm-token")
+    suspend fun registerFcmToken(@Body request: RegisterFcmTokenRequest): ApiResponse<Unit>
+
+    @HTTP(method = "DELETE", path = "notifications/fcm-token", hasBody = true)
+    suspend fun removeFcmToken(@Body request: RegisterFcmTokenRequest): ApiResponse<Unit>
+
+    @GET("notifications/preferences")
+    suspend fun getNotificationPreferences(): ApiResponse<NotificationPreferencesDto>
+
+    @PUT("notifications/preferences")
+    suspend fun updateNotificationPreferences(@Body request: NotificationPreferencesDto): ApiResponse<NotificationPreferencesDto>
 
     // --- TEAM GROUP CHAT ---
     @GET("teams/{id}/messages")
@@ -216,6 +237,18 @@ interface ApiService {
         @Path("id") id: Int,
         @Body request: AdminRejectRequest
     ): ApiResponse<Map<String, Any>>
+
+    @GET("feedback/eligible-partners")
+    suspend fun getEligibleFeedbackPartners(): ApiResponse<EligibleFeedbackPartnersResponseDto>
+
+    @GET("teams/{id}/feedback-targets")
+    suspend fun getTeamFeedbackTargets(@Path("id") teamId: Int): ApiResponse<TeamFeedbackTargetsResponseDto>
+
+    @POST("reviews")
+    suspend fun submitPartnerFeedback(@Body request: CreateFeedbackRequest): ApiResponse<FeedbackSubmitResponseDto>
+
+    @GET("users/{id}/trust-rating")
+    suspend fun getRiderTrustRating(@Path("id") userId: Int): ApiResponse<RiderTrustSummaryDto>
 
     // --- RATINGS & REVIEWS ---
     @POST("reviews")
@@ -331,7 +364,12 @@ interface ApiService {
     suspend fun getAiCompatibility(
         @Query("destination") destination: String? = null,
         @Query("travel_date") travelDate: String? = null,
-        @Query("budget") budget: Double? = null
+        @Query("budget") budget: Double? = null,
+        @Query("experience") experience: String? = null,
+        @Query("riding_style") ridingStyle: String? = null,
+        @Query("riding_pace") ridingPace: String? = null,
+        @Query("motorcycle_cc") motorcycleCc: Int? = null,
+        @Query("additional_preferences") additionalPreferences: String? = null
     ): ApiResponse<LearnedCompatibilityResponseDto>
 
     @GET("ai/intelligence/best-time")
@@ -380,6 +418,40 @@ interface ApiService {
     suspend fun predictTripCost(
         @Body request: Map<String, @JvmSuppressWildcards Any>
     ): ApiResponse<TripCostPredictionDto>
+
+    @POST("ai/intelligence/fuel-calculator")
+    suspend fun calculateFuel(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<FuelCalculatorResponseDto>
+
+    @GET("ai/intelligence/pre-ride-checklist")
+    suspend fun getPreRideChecklist(): ApiResponse<PreRideChecklistResponseDto>
+
+    @POST("ai/intelligence/pre-ride-checklist")
+    suspend fun savePreRideChecklist(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<PreRideChecklistResponseDto>
+
+    @GET("ai/intelligence/weather-advisor")
+    suspend fun getWeatherAdvisor(
+        @Query("start_location") startLocation: String? = null,
+        @Query("destination") destination: String,
+        @Query("travel_date") travelDate: String? = null,
+        @Query("departure_time") departureTime: String? = null
+    ): ApiResponse<WeatherAdvisorResponseDto>
+
+    @GET("ai/intelligence/best-season")
+    suspend fun getBestSeason(
+        @Query("destination") destination: String,
+        @Query("preferred_month") preferredMonth: String? = null,
+        @Query("duration_days") durationDays: Int? = null,
+        @Query("start_location") startLocation: String? = null
+    ): ApiResponse<BestSeasonResponseDto>
+
+    @POST("ai/intelligence/gear-advisor")
+    suspend fun getGearAdvisor(
+        @Body request: Map<String, @JvmSuppressWildcards Any>
+    ): ApiResponse<GearAdvisorResponseDto>
 
     @GET("ai/intelligence/behaviour-score")
     suspend fun getRidingBehaviourScore(
