@@ -1,0 +1,66 @@
+{
+  "suiteName": "RouteMate Website Verification Suite",
+  "executedAt": "2026-12-16T04:31:17.819Z",
+  "durationMs": 8074,
+  "total": 5,
+  "passed": 5,
+  "failed": 0,
+  "blocked": 0,
+  "passPercentage": 100,
+  "results": [
+    {
+      "id": "WEB-CHK-001",
+      "name": "Website TypeScript & Vite production build succeeds (tsc -b && vite build)",
+      "mappedIds": [
+        "WEB-296"
+      ],
+      "status": "Passed",
+      "durationMs": 8068,
+      "detail": "tsc -b && vite build passed; dist/index.html generated"
+    },
+    {
+      "id": "WEB-CHK-002",
+      "name": "App.tsx contains all core routes and redirects /ai/planner to /dashboard",
+      "mappedIds": [
+        "WEB-001",
+        "WEB-005"
+      ],
+      "status": "Passed",
+      "durationMs": 0,
+      "detail": "All 13+ core routes and /ai/planner redirect verified"
+    },
+    {
+      "id": "WEB-CHK-003",
+      "name": "Sidebar uses single AI link and no AI Trip Planner submenu",
+      "mappedIds": [
+        "WEB-013",
+        "WEB-150"
+      ],
+      "status": "Passed",
+      "durationMs": 1,
+      "detail": "Consolidated AI sidebar link verified"
+    },
+    {
+      "id": "WEB-CHK-004",
+      "name": "Website public destination & logo assets exist on disk with non-zero size",
+      "mappedIds": [
+        "WEB-031",
+        "WEB-236"
+      ],
+      "status": "Passed",
+      "durationMs": 5,
+      "detail": "Verified 152 non-empty public assets"
+    },
+    {
+      "id": "WEB-CHK-005",
+      "name": "Ratings & Reviews UI renders UserAvatar, sentiment, and breakdown in AcceptedConnectionsPage & ProfilePage",
+      "mappedIds": [
+        "WEB-131",
+        "WEB-136"
+      ],
+      "status": "Passed",
+      "durationMs": 0,
+      "detail": "Website Ratings & Reviews profile display verified"
+    }
+  ]
+}

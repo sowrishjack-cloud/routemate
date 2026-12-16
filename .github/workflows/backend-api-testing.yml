@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - 'backend/**'
+      - 'testing/backend/**'
 
 jobs:
   php-lint-and-api-checks:
@@ -23,14 +24,23 @@ jobs:
           extensions: pdo, pdo_mysql, mbstring, curl
       - name: PHP Syntax Lint Across Backend
         run: find backend -name "*.php" -print0 | xargs -0 -n1 php -l
+      - name: Validate Backend Test Scripts
+        working-directory: testing
+        run: |
+          node --check backend/api-tests/run_api_tests.mjs
+          node --check backend/api-tests/run_destination_routing_tests.mjs
+          php -l backend/database-tests/run_db_tests.php
       - name: Run Live API & Sync Tests (when staging URL secret is configured)
-        if: ${{ secrets.ROUTEMATE_STAGING_API_URL != '' }}
         working-directory: testing
         env:
           API_BASE_URL: ${{ secrets.ROUTEMATE_STAGING_API_URL }}
         run: |
-          npm ci
-          node backend/api-tests/run_api_tests.mjs
+          if [ -n "$API_BASE_URL" ]; then
+            npm ci
+            node backend/api-tests/run_api_tests.mjs
+          else
+            echo "No ROUTEMATE_STAGING_API_URL secret configured; PHP lint & script validation passed."
+          fi
       - name: Upload Backend Test Reports
         if: always()
         uses: actions/upload-artifact@v4

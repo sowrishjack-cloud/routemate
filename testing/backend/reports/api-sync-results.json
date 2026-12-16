@@ -1,7 +1,7 @@
 {
   "suiteName": "RouteMate Backend API & Cross-Platform Sync Tests",
-  "executedAt": "2026-12-16T03:32:16.059Z",
-  "durationMs": 4342,
+  "executedAt": "2026-12-16T04:30:01.132Z",
+  "durationMs": 1787,
   "total": 11,
   "passed": 11,
   "failed": 0,
@@ -15,7 +15,7 @@
         "WEB-001"
       ],
       "status": "Passed",
-      "durationMs": 67,
+      "durationMs": 59,
       "detail": "Health endpoint 200 OK"
     },
     {
@@ -26,8 +26,8 @@
         "WEB-006"
       ],
       "status": "Passed",
-      "durationMs": 152,
-      "detail": "Created userA=206, userB=207"
+      "durationMs": 163,
+      "detail": "Created userA=214, userB=215"
     },
     {
       "id": "API-003",
@@ -37,7 +37,7 @@
         "WEB-007"
       ],
       "status": "Passed",
-      "durationMs": 80,
+      "durationMs": 65,
       "detail": "Rejected cleanly with HTTP 409"
     },
     {
@@ -48,7 +48,7 @@
         "SEC-021"
       ],
       "status": "Passed",
-      "durationMs": 342,
+      "durationMs": 337,
       "detail": "OTP gate enforced (HTTP 403 when email_verified=0); both verified riders obtained JWT tokens"
     },
     {
@@ -59,7 +59,7 @@
         "SEC-002"
       ],
       "status": "Passed",
-      "durationMs": 42,
+      "durationMs": 61,
       "detail": "Token /me & /refresh verified; password_hash not exposed"
     },
     {
@@ -70,8 +70,8 @@
         "WEB-021"
       ],
       "status": "Passed",
-      "durationMs": 91,
-      "detail": "Both photos & profiles saved (uploads/avatars/avatar_206_1797391932.png, uploads/avatars/avatar_207_1797391932.png)"
+      "durationMs": 131,
+      "detail": "Both photos & profiles saved (uploads/avatars/avatar_214_1797395400.png, uploads/avatars/avatar_215_1797395400.png)"
     },
     {
       "id": "API-007",
@@ -81,7 +81,7 @@
         "WEB-031"
       ],
       "status": "Passed",
-      "durationMs": 84,
+      "durationMs": 99,
       "detail": "Self-exclusion and destinations listing verified"
     },
     {
@@ -92,8 +92,8 @@
         "WEB-046"
       ],
       "status": "Passed",
-      "durationMs": 147,
-      "detail": "Connection 113 synchronized for both riders"
+      "durationMs": 112,
+      "detail": "Connection 123 synchronized for both riders"
     },
     {
       "id": "SYNC-002",
@@ -104,8 +104,8 @@
         "WEB-076"
       ],
       "status": "Passed",
-      "durationMs": 2974,
-      "detail": "Team 119, live GPS, 2 chat messages, and ₹1000 expense split synced"
+      "durationMs": 417,
+      "detail": "Team 129, live GPS, 2 chat messages, and ₹1000 expense split synced"
     },
     {
       "id": "SYNC-003",
@@ -115,8 +115,8 @@
         "WEB-131"
       ],
       "status": "Passed",
-      "durationMs": 102,
-      "detail": "Reviewed rider=QA Rider B nrnu1a9b, Reviewer=QA Rider A nrnu1a9b, Sentiment=positive"
+      "durationMs": 100,
+      "detail": "Reviewed rider=QA Rider B ygqn2nny, Reviewer=QA Rider A ygqn2nny, Sentiment=positive"
     },
     {
       "id": "API-008",
@@ -126,7 +126,7 @@
         "WEB-146"
       ],
       "status": "Passed",
-      "durationMs": 134,
+      "durationMs": 152,
       "detail": "Fuel Calculator, Compatibility, and Trip Cost Prediction returned HTTP 200"
     }
   ]

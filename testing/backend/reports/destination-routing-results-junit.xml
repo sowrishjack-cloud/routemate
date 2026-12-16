@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="RouteMate Destination &amp; OSRM Route Validation" tests="16" failures="0" skipped="0" time="4.095">
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-LEH: Chennai -&gt; Leh (34.1526, 77.5771)" time="0.640" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-UMLING_LA: Chennai -&gt; Umling La (32.6947, 79.2818)" time="0.229" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-KHARDUNG_LA: Chennai -&gt; Khardung La (34.2787, 77.6047)" time="0.229" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-PANGONG_TSO: Chennai -&gt; Pangong Tso (33.7595, 78.6674)" time="0.230" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-CHANG_LA: Chennai -&gt; Chang La (34.0486, 77.9304)" time="0.229" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-GURUDONGMAR_LAKE: Chennai -&gt; Gurudongmar Lake (28.0258, 88.7097)" time="0.228" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-NATHULA_PASS: Chennai -&gt; Nathula Pass (27.3864, 88.8311)" time="0.228" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-SACH_PASS: Chennai -&gt; Sach Pass (33.0033, 76.2417)" time="0.231" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-CHANDRATAL: Chennai -&gt; Chandratal (32.4828, 77.6167)" time="0.225" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-SPITI_VALLEY: Chennai -&gt; Spiti Valley (32.2461, 78.0349)" time="0.233" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-KUNZUM_PASS: Chennai -&gt; Kunzum Pass (32.3908, 77.6369)" time="0.224" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-CHICHAM_BRIDGE: Chennai -&gt; Chicham Bridge (32.3489, 77.9942)" time="0.228" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-KEDARNATH: Chennai -&gt; Kedarnath (30.7352, 79.0669)" time="0.226" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-BADRINATH: Chennai -&gt; Badrinath (30.7433, 79.4938)" time="0.226" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-PONDICHERRY: Chennai -&gt; Pondicherry (11.9416, 79.8083)" time="0.206" />
+  <testcase classname="RouteMate Destination &amp; OSRM Route Validation" name="DEST-OOTY: Chennai -&gt; Ooty (11.4102, 76.6950)" time="0.217" />
+</testsuite>

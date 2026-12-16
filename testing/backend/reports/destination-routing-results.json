@@ -1,0 +1,140 @@
+{
+  "suiteName": "RouteMate Destination & OSRM Route Validation",
+  "executedAt": "2026-12-16T04:21:58.678Z",
+  "durationMs": 4095,
+  "total": 16,
+  "passed": 16,
+  "failed": 0,
+  "blocked": 0,
+  "passPercentage": 100,
+  "results": [
+    {
+      "id": "DEST-LEH",
+      "name": "Chennai -> Leh (34.1526, 77.5771)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 640,
+      "detail": "Road route OK via router.project-osrm.org: 3118.6 km, 39h 8m"
+    },
+    {
+      "id": "DEST-UMLING_LA",
+      "name": "Chennai -> Umling La (32.6947, 79.2818)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 229,
+      "detail": "Road route OK via router.project-osrm.org: 3249.5 km, 43h 31m"
+    },
+    {
+      "id": "DEST-KHARDUNG_LA",
+      "name": "Chennai -> Khardung La (34.2787, 77.6047)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 229,
+      "detail": "Road route OK via router.project-osrm.org: 3158.2 km, 39h 53m"
+    },
+    {
+      "id": "DEST-PANGONG_TSO",
+      "name": "Chennai -> Pangong Tso (33.7595, 78.6674)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 230,
+      "detail": "Road route OK via router.project-osrm.org: 3278.1 km, 42h 44m"
+    },
+    {
+      "id": "DEST-CHANG_LA",
+      "name": "Chennai -> Chang La (34.0486, 77.9304)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 229,
+      "detail": "Road route OK via router.project-osrm.org: 3131.7 km, 39h 29m"
+    },
+    {
+      "id": "DEST-GURUDONGMAR_LAKE",
+      "name": "Chennai -> Gurudongmar Lake (28.0258, 88.7097)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 228,
+      "detail": "Road route OK via router.project-osrm.org: 2410.4 km, 31h 44m"
+    },
+    {
+      "id": "DEST-NATHULA_PASS",
+      "name": "Chennai -> Nathula Pass (27.3864, 88.8311)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 228,
+      "detail": "Road route OK via router.project-osrm.org: 2324.5 km, 28h 58m"
+    },
+    {
+      "id": "DEST-SACH_PASS",
+      "name": "Chennai -> Sach Pass (33.0033, 76.2417)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 231,
+      "detail": "Road route OK via router.project-osrm.org: 2832.7 km, 37h 28m"
+    },
+    {
+      "id": "DEST-CHANDRATAL",
+      "name": "Chennai -> Chandratal (32.4828, 77.6167)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 225,
+      "detail": "Road route OK via router.project-osrm.org: 2809 km, 37h 41m"
+    },
+    {
+      "id": "DEST-SPITI_VALLEY",
+      "name": "Chennai -> Spiti Valley (32.2461, 78.0349)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 233,
+      "detail": "Road route OK via router.project-osrm.org: 2951.3 km, 38h 33m"
+    },
+    {
+      "id": "DEST-KUNZUM_PASS",
+      "name": "Chennai -> Kunzum Pass (32.3908, 77.6369)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 224,
+      "detail": "Road route OK via router.project-osrm.org: 2804.1 km, 37h 23m"
+    },
+    {
+      "id": "DEST-CHICHAM_BRIDGE",
+      "name": "Chennai -> Chicham Bridge (32.3489, 77.9942)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 228,
+      "detail": "Road route OK via router.project-osrm.org: 2966.3 km, 39h 6m"
+    },
+    {
+      "id": "DEST-KEDARNATH",
+      "name": "Chennai -> Kedarnath (30.7352, 79.0669)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 226,
+      "detail": "Road route OK via router.project-osrm.org: 2536.4 km, 34h 6m"
+    },
+    {
+      "id": "DEST-BADRINATH",
+      "name": "Chennai -> Badrinath (30.7433, 79.4938)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 226,
+      "detail": "Road route OK via router.project-osrm.org: 2532.2 km, 34h 41m"
+    },
+    {
+      "id": "DEST-PONDICHERRY",
+      "name": "Chennai -> Pondicherry (11.9416, 79.8083)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 206,
+      "detail": "Road route OK via router.project-osrm.org: 165 km, 2h 23m"
+    },
+    {
+      "id": "DEST-OOTY",
+      "name": "Chennai -> Ooty (11.4102, 76.6950)",
+      "mappedIds": [],
+      "status": "Passed",
+      "durationMs": 217,
+      "detail": "Road route OK via router.project-osrm.org: 570.7 km, 7h 46m"
+    }
+  ]
+}

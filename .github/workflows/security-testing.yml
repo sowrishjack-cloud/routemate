@@ -17,12 +17,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Website npm audit (production dependencies)
-        working-directory: Website
-        run: npm audit --omit=dev --audit-level=high || true
+      - name: Website npm audit (when Website/ is present)
+        run: |
+          if [ -d "Website" ] && [ -f "Website/package.json" ]; then
+            cd Website && npm audit --omit=dev --audit-level=high || true
+          else
+            echo "Website/ directory is gitignored in this repo; skipping Website npm audit."
+          fi
+      - name: Validate Security Scanner & Audit Testing Dependencies
+        working-directory: testing
+        run: |
+          node --check security/scanners/run_security_audit.mjs
+          npm audit --omit=dev --audit-level=high || true
       - name: Run Semgrep SAST (custom RouteMate rules)
         if: github.event_name == 'workflow_dispatch'
         uses: returntocorp/semgrep-action@v1

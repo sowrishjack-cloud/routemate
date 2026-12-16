@@ -1,7 +1,7 @@
 ID,Name,Status,DurationMs,Detail
-"DB-001","Verify routemate_db tables count >= 40","Passed",0.65,"Tables present: 43"
+"DB-001","Verify routemate_db tables count >= 40","Passed",0.56,"Tables present: 43"
 "DB-002","Verify all user passwords are securely hashed (no plaintext)","Passed",0.5,"All 37 user records use secure password hashes"
-"DB-003","Verify no self-connections in rider_connection_requests","Passed",0.2,"0 self-connection rows"
-"DB-004","Verify no self-reviews in rider_reviews","Passed",0.2,"0 self-review rows"
-"DB-005","Verify trip_rider_locations coordinates within valid WGS84 bounds and not (0,0)","Passed",1.27,"All 38 trip_rider_locations rows have valid WGS84 bounds"
-"DB-006","Verify popular_destinations table has valid names and images","Passed",0.38,"137 popular_destinations verified"
+"DB-003","Verify no self-connections in rider_connection_requests","Passed",0.12,"0 self-connection rows"
+"DB-004","Verify no self-reviews in rider_reviews","Passed",0.57,"0 self-review rows"
+"DB-005","Verify trip_rider_locations coordinates within valid WGS84 bounds and not (0,0)","Passed",0.25,"All 39 trip_rider_locations rows have valid WGS84 bounds"
+"DB-006","Verify popular_destinations table has valid names and images","Passed",0.25,"137 popular_destinations verified"

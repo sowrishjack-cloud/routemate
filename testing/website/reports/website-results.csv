@@ -1,0 +1,6 @@
+ID,MappedTestCases,Name,Status,DurationMs,Detail
+"WEB-CHK-001","WEB-296","Website TypeScript & Vite production build succeeds (tsc -b && vite build)","Passed",8068,"tsc -b && vite build passed; dist/index.html generated"
+"WEB-CHK-002","WEB-001;WEB-005","App.tsx contains all core routes and redirects /ai/planner to /dashboard","Passed",0,"All 13+ core routes and /ai/planner redirect verified"
+"WEB-CHK-003","WEB-013;WEB-150","Sidebar uses single AI link and no AI Trip Planner submenu","Passed",1,"Consolidated AI sidebar link verified"
+"WEB-CHK-004","WEB-031;WEB-236","Website public destination & logo assets exist on disk with non-zero size","Passed",5,"Verified 152 non-empty public assets"
+"WEB-CHK-005","WEB-131;WEB-136","Ratings & Reviews UI renders UserAvatar, sentiment, and breakdown in AcceptedConnectionsPage & ProfilePage","Passed",0,"Website Ratings & Reviews profile display verified"

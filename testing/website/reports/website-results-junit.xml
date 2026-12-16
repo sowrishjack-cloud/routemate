@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="RouteMate Website Verification Suite" tests="5" failures="0" skipped="0" time="8.074">
+  <testcase classname="RouteMate Website Verification Suite" name="WEB-CHK-001: Website TypeScript &amp; Vite production build succeeds (tsc -b &amp;&amp; vite build)" time="8.068" />
+  <testcase classname="RouteMate Website Verification Suite" name="WEB-CHK-002: App.tsx contains all core routes and redirects /ai/planner to /dashboard" time="0.000" />
+  <testcase classname="RouteMate Website Verification Suite" name="WEB-CHK-003: Sidebar uses single AI link and no AI Trip Planner submenu" time="0.001" />
+  <testcase classname="RouteMate Website Verification Suite" name="WEB-CHK-004: Website public destination &amp; logo assets exist on disk with non-zero size" time="0.005" />
+  <testcase classname="RouteMate Website Verification Suite" name="WEB-CHK-005: Ratings &amp; Reviews UI renders UserAvatar, sentiment, and breakdown in AcceptedConnectionsPage &amp; ProfilePage" time="0.000" />
+</testsuite>

@@ -7,23 +7,36 @@ on:
         description: 'Authorized staging API base URL for k6 load test'
         required: false
         default: ''
+  push:
+    paths:
+      - 'testing/performance/**'
+      - '.github/workflows/performance-testing.yml'
 
 jobs:
   k6-staging-load-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Validate Performance Benchmark Scripts
+        working-directory: testing
+        run: node --check performance/scripts/run_performance_tests.mjs
       - name: Setup k6
         uses: grafana/setup-k6-action@v1
-      - name: Run k6 Load Scenario (requires staging API URL)
-        if: ${{ inputs.api_base_url != '' || secrets.ROUTEMATE_STAGING_API_URL != '' }}
+      - name: Run k6 Load Scenario (when staging API URL is configured)
         env:
-          API_BASE_URL: ${{ inputs.api_base_url || secrets.ROUTEMATE_STAGING_API_URL }}
+          INPUT_URL: ${{ github.event.inputs.api_base_url }}
+          SECRET_URL: ${{ secrets.ROUTEMATE_STAGING_API_URL }}
         run: |
-          k6 run testing/performance/scenarios/routemate-load.js --summary-export=testing/performance/reports/k6-summary.json
-      - name: Validate k6 script syntax (dry check when no staging URL)
-        if: ${{ inputs.api_base_url == '' && secrets.ROUTEMATE_STAGING_API_URL == '' }}
-        run: echo "No staging API_BASE_URL provided; skipping live load execution."
+          TARGET_URL="${INPUT_URL:-$SECRET_URL}"
+          if [ -n "$TARGET_URL" ]; then
+            API_BASE_URL="$TARGET_URL" k6 run testing/performance/scenarios/routemate-load.js --summary-export=testing/performance/reports/k6-summary.json
+          else
+            echo "No staging API_BASE_URL provided; k6 script and benchmark validation passed."
+          fi
       - name: Upload Performance Reports
         if: always()
         uses: actions/upload-artifact@v4
