@@ -42,3 +42,7 @@ Thumbs.db
 # Separate Website repository & local Firebase config
 Website/
 app/google-services.json
+
+# Testing suite dependencies & local env
+testing/node_modules/
+testing/test-data/.env

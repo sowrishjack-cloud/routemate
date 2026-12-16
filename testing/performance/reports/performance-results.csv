@@ -1,0 +1,5 @@
+ID,MappedTestCases,Name,Status,DurationMs,Detail
+"PERF-CHK-001","PERF-001","GET /api/health (15 reqs, 5 VUs, p95 < 500ms)","Passed",141,"n=15, c=5, avg=28.9ms, p95=73.9ms, max=73.9ms, errors=0, avgPayload=203B"
+"PERF-CHK-002","PERF-016","GET /api/destinations (15 reqs, 5 VUs, p95 < 800ms)","Passed",72,"n=15, c=5, avg=19.5ms, p95=29.8ms, max=29.8ms, errors=0, avgPayload=96451B"
+"PERF-CHK-003","PERF-021","GET /api/riders (15 reqs, 5 VUs, p95 < 800ms)","Passed",146,"n=15, c=5, avg=38.7ms, p95=50.4ms, max=50.4ms, errors=0, avgPayload=8913B"
+"PERF-CHK-004","PERF-026","GET /api/teams (15 reqs, 5 VUs, p95 < 800ms)","Passed",89,"n=15, c=5, avg=20.3ms, p95=37.0ms, max=37.0ms, errors=0, avgPayload=26436B"

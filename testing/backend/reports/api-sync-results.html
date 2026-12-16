@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>RouteMate Backend API &amp; Cross-Platform Sync Tests</title>
+<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px}table{width:100%;border-collapse:collapse;background:#1e293b;margin-top:16px}th,td{padding:10px;border:1px solid #334155;text-align:left;font-size:13px}th{background:#0e7490;color:#fff}.kpi{display:flex;gap:12px;margin-top:12px}.card{background:#1e293b;padding:12px 18px;border-radius:8px;border:1px solid #334155}</style>
+</head>
+<body>
+<h1>RouteMate Backend API &amp; Cross-Platform Sync Tests</h1>
+<p>Executed: 2026-12-16T03:32:16.059Z | Duration: 4342 ms</p>
+<div class="kpi">
+  <div class="card">Total: <b>11</b></div>
+  <div class="card">Passed: <b style="color:#4ade80">11</b></div>
+  <div class="card">Failed: <b style="color:#f87171">0</b></div>
+  <div class="card">Blocked: <b style="color:#fbbf24">0</b></div>
+  <div class="card">Pass Rate: <b>100.0%</b></div>
+</div>
+<table><thead><tr><th>ID</th><th>Mapped Suite IDs</th><th>Test Name</th><th>Status</th><th>Duration</th><th>Detail</th></tr></thead><tbody><tr><td>API-001</td><td>WEB-001</td><td>GET /api/health returns healthy DB status</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>67 ms</td><td>Health endpoint 200 OK</td></tr>
+<tr><td>API-002</td><td>MOB-001, WEB-006</td><td>POST /api/auth/register creates Rider A &amp; Rider B with hashed passwords</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>152 ms</td><td>Created userA=206, userB=207</td></tr>
+<tr><td>API-003</td><td>MOB-004, WEB-007</td><td>Duplicate email registration prevented</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>80 ms</td><td>Rejected cleanly with HTTP 409</td></tr>
+<tr><td>API-004</td><td>MOB-009, SEC-021</td><td>Unverified email login blocked until OTP verified, then login succeeds</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>342 ms</td><td>OTP gate enforced (HTTP 403 when email_verified=0); both verified riders obtained JWT tokens</td></tr>
+<tr><td>API-005</td><td>MOB-025, SEC-002</td><td>GET /api/auth/me &amp; /api/auth/refresh work and exclude password_hash</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>42 ms</td><td>Token /me &amp; /refresh verified; password_hash not exposed</td></tr>
+<tr><td>API-006</td><td>MOB-041, WEB-021</td><td>POST /api/profile/photo &amp; /api/profile save bike, CC, city, experience without dummy defaults</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>91 ms</td><td>Both photos &amp; profiles saved (uploads/avatars/avatar_206_1797391932.png, uploads/avatars/avatar_207_1797391932.png)</td></tr>
+<tr><td>API-007</td><td>MOB-135, WEB-031</td><td>GET /api/riders excludes logged-in user and GET /api/destinations returns real records</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>84 ms</td><td>Self-exclusion and destinations listing verified</td></tr>
+<tr><td>SYNC-001</td><td>MOB-111, WEB-046</td><td>Cross-Platform Ride Request: Rider A sends -&gt; Rider B incoming -&gt; Rider B accepts -&gt; Connected Partners sync</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>147 ms</td><td>Connection 113 synchronized for both riders</td></tr>
+<tr><td>SYNC-002</td><td>MOB-091, MOB-141, WEB-076</td><td>Cross-Platform Team, Live GPS, Group Chat &amp; Budget Splitter Sync</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>2974 ms</td><td>Team 119, live GPS, 2 chat messages, and ₹1000 expense split synced</td></tr>
+<tr><td>SYNC-003</td><td>MOB-225, WEB-131</td><td>Cross-Platform Feedback, Sentiment &amp; Distinct Reviewed vs Reviewer Profile Display</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>102 ms</td><td>Reviewed rider=QA Rider B nrnu1a9b, Reviewer=QA Rider A nrnu1a9b, Sentiment=positive</td></tr>
+<tr><td>API-008</td><td>MOB-181, WEB-146</td><td>AI Intelligence 7-Module Endpoints Validate Inputs &amp; Return Real Results</td><td style="background:#dcfce7;color:#166534;font-weight:bold">Passed</td><td>134 ms</td><td>Fuel Calculator, Compatibility, and Trip Cost Prediction returned HTTP 200</td></tr></tbody></table>
+</body></html>

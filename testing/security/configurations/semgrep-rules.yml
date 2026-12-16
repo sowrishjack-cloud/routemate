@@ -1,0 +1,17 @@
+rules:
+  - id: routemate-php-raw-sql-interpolation
+    patterns:
+      - pattern: $DB->query("...$VAR...")
+    message: "Potential SQL interpolation in PHP; use PDO prepared statements."
+    languages: [php]
+    severity: ERROR
+  - id: routemate-react-dangerously-set-innerhtml
+    pattern: dangerouslySetInnerHTML
+    message: "Avoid dangerouslySetInnerHTML in React components to prevent XSS."
+    languages: [typescript, javascript]
+    severity: WARNING
+  - id: routemate-hardcoded-jwt-or-password
+    pattern-regex: "(?i)(password|jwt_secret|api_key)\\s*=\\s*['\"][^'\"]{8,}['\"]"
+    message: "Potential hardcoded credential or secret."
+    languages: [php, kotlin, typescript, javascript]
+    severity: ERROR

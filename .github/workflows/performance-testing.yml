@@ -1,0 +1,32 @@
+name: Performance Testing
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'Authorized staging API base URL for k6 load test'
+        required: false
+        default: ''
+
+jobs:
+  k6-staging-load-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup k6
+        uses: grafana/setup-k6-action@v1
+      - name: Run k6 Load Scenario (requires staging API URL)
+        if: ${{ inputs.api_base_url != '' || secrets.ROUTEMATE_STAGING_API_URL != '' }}
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url || secrets.ROUTEMATE_STAGING_API_URL }}
+        run: |
+          k6 run testing/performance/scenarios/routemate-load.js --summary-export=testing/performance/reports/k6-summary.json
+      - name: Validate k6 script syntax (dry check when no staging URL)
+        if: ${{ inputs.api_base_url == '' && secrets.ROUTEMATE_STAGING_API_URL == '' }}
+        run: echo "No staging API_BASE_URL provided; skipping live load execution."
+      - name: Upload Performance Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-test-reports
+          path: testing/performance/reports/

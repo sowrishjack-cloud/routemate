@@ -1,0 +1,13 @@
+{
+  "framework": "JUnit 4 + Kotlinx Coroutines Test + Jetpack Compose UI Test + Espresso",
+  "gradleTaskUnit": "testDebugUnitTest",
+  "gradleTaskInstrumented": "connectedDebugAndroidTest",
+  "existingUnitTestFiles": [
+    "app/src/test/java/com/example/routemate/AiIntelligenceViewModelTest.kt",
+    "app/src/test/java/com/example/routemate/ExampleUnitTest.kt",
+    "app/src/test/java/com/example/routemate/LocationDisplayFormatterTest.kt",
+    "app/src/test/java/com/example/routemate/ProfileValidationTest.kt",
+    "app/src/test/java/com/example/routemate/utils/DestinationImageMapperTest.kt"
+  ],
+  "reportOutputDir": "app/build/test-results/testDebugUnitTest"
+}

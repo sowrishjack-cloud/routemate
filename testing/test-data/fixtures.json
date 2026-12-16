@@ -1,0 +1,29 @@
+{
+  "environment": {
+    "apiBaseUrl": "http://localhost/routemapBE/public",
+    "webBaseUrl": "http://localhost:5175"
+  },
+  "syntheticPrefix": "qa_audit_",
+  "sampleRoutes": [
+    {
+      "name": "Bengaluru to Ooty",
+      "startLat": 12.9716,
+      "startLng": 77.5946,
+      "destLat": 11.4102,
+      "destLng": 76.6950
+    },
+    {
+      "name": "Chennai to Pondicherry",
+      "startLat": 13.0827,
+      "startLng": 80.2707,
+      "destLat": 11.9416,
+      "destLng": 79.8083
+    }
+  ],
+  "aiFuelInputs": {
+    "distanceKm": 500,
+    "mileageKmPerLitre": 25,
+    "petrolPricePerLitre": 102.5,
+    "riders": 2
+  }
+}

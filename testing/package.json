@@ -1,0 +1,20 @@
+{
+  "name": "routemate-testing-suite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Isolated QA Automation, Security, Performance, and Excel Test Management suite for RouteMate",
+  "type": "module",
+  "scripts": {
+    "generate:excel": "node test-cases/generate_excel_suite.mjs",
+    "test:backend": "node backend/api-tests/run_api_tests.mjs",
+    "test:db": "C:\\xampp\\php\\php.exe backend/database-tests/run_db_tests.php",
+    "test:sync": "node backend/api-tests/run_sync_tests.mjs",
+    "test:website": "node website/tests/run_website_tests.mjs",
+    "test:security": "node security/scanners/run_security_audit.mjs",
+    "test:performance": "node performance/scripts/run_performance_tests.mjs",
+    "test:all": "npm run test:backend && npm run test:sync && npm run test:website && npm run test:security && npm run test:performance"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

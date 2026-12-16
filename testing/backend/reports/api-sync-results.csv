@@ -1,0 +1,12 @@
+ID,MappedTestCases,Name,Status,DurationMs,Detail
+"API-001","WEB-001","GET /api/health returns healthy DB status","Passed",67,"Health endpoint 200 OK"
+"API-002","MOB-001;WEB-006","POST /api/auth/register creates Rider A & Rider B with hashed passwords","Passed",152,"Created userA=206, userB=207"
+"API-003","MOB-004;WEB-007","Duplicate email registration prevented","Passed",80,"Rejected cleanly with HTTP 409"
+"API-004","MOB-009;SEC-021","Unverified email login blocked until OTP verified, then login succeeds","Passed",342,"OTP gate enforced (HTTP 403 when email_verified=0); both verified riders obtained JWT tokens"
+"API-005","MOB-025;SEC-002","GET /api/auth/me & /api/auth/refresh work and exclude password_hash","Passed",42,"Token /me & /refresh verified; password_hash not exposed"
+"API-006","MOB-041;WEB-021","POST /api/profile/photo & /api/profile save bike, CC, city, experience without dummy defaults","Passed",91,"Both photos & profiles saved (uploads/avatars/avatar_206_1797391932.png, uploads/avatars/avatar_207_1797391932.png)"
+"API-007","MOB-135;WEB-031","GET /api/riders excludes logged-in user and GET /api/destinations returns real records","Passed",84,"Self-exclusion and destinations listing verified"
+"SYNC-001","MOB-111;WEB-046","Cross-Platform Ride Request: Rider A sends -> Rider B incoming -> Rider B accepts -> Connected Partners sync","Passed",147,"Connection 113 synchronized for both riders"
+"SYNC-002","MOB-091;MOB-141;WEB-076","Cross-Platform Team, Live GPS, Group Chat & Budget Splitter Sync","Passed",2974,"Team 119, live GPS, 2 chat messages, and ₹1000 expense split synced"
+"SYNC-003","MOB-225;WEB-131","Cross-Platform Feedback, Sentiment & Distinct Reviewed vs Reviewer Profile Display","Passed",102,"Reviewed rider=QA Rider B nrnu1a9b, Reviewer=QA Rider A nrnu1a9b, Sentiment=positive"
+"API-008","MOB-181;WEB-146","AI Intelligence 7-Module Endpoints Validate Inputs & Return Real Results","Passed",134,"Fuel Calculator, Compatibility, and Trip Cost Prediction returned HTTP 200"

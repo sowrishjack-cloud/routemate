@@ -1,0 +1,78 @@
+{
+  "suiteName": "RouteMate Security Audit Suite",
+  "executedAt": "2026-12-16T03:33:19.992Z",
+  "durationMs": 236,
+  "total": 6,
+  "passed": 6,
+  "failed": 0,
+  "blocked": 0,
+  "passPercentage": 100,
+  "results": [
+    {
+      "id": "SEC-CHK-001",
+      "name": "Protected endpoints reject unauthenticated requests with HTTP 401",
+      "mappedIds": [
+        "SEC-033",
+        "SEC-043"
+      ],
+      "status": "Passed",
+      "durationMs": 61,
+      "detail": "All 4 tested protected endpoints returned HTTP 401 without token"
+    },
+    {
+      "id": "SEC-CHK-002",
+      "name": "Tampered JWT signature is rejected with HTTP 401",
+      "mappedIds": [
+        "SEC-001",
+        "SEC-006"
+      ],
+      "status": "Passed",
+      "durationMs": 5,
+      "detail": "Tampered JWT rejected with HTTP 401"
+    },
+    {
+      "id": "SEC-CHK-003",
+      "name": "SQLi probes on /api/auth/login and /api/destinations are neutralized cleanly",
+      "mappedIds": [
+        "SEC-081",
+        "SEC-086"
+      ],
+      "status": "Passed",
+      "durationMs": 26,
+      "detail": "SQLi probes returned safe responses without SQL errors or bypass"
+    },
+    {
+      "id": "SEC-CHK-004",
+      "name": "React Website source has zero dangerouslySetInnerHTML or eval() sinks",
+      "mappedIds": [
+        "SEC-122",
+        "SEC-127"
+      ],
+      "status": "Passed",
+      "durationMs": 12,
+      "detail": "Scanned 43 Website source files: 0 unsafe DOM sinks"
+    },
+    {
+      "id": "SEC-CHK-005",
+      "name": "Static scan for hardcoded private keys or AWS credentials in app/Website/backend",
+      "mappedIds": [
+        "SEC-161",
+        "SEC-166"
+      ],
+      "status": "Passed",
+      "durationMs": 128,
+      "detail": "0 private keys or AWS access keys hardcoded in source"
+    },
+    {
+      "id": "SEC-CHK-006",
+      "name": "Path traversal probe on /uploads/verifications/ returns 401/403/404 without file leak",
+      "mappedIds": [
+        "SEC-061",
+        "SEC-144"
+      ],
+      "status": "Passed",
+      "durationMs": 3,
+      "detail": "Path traversal probe blocked (HTTP 404)"
+    }
+  ]
+}

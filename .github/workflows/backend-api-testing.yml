@@ -1,0 +1,39 @@
+name: Backend API Testing
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'backend/**'
+      - 'testing/backend/**'
+      - '.github/workflows/backend-api-testing.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+
+jobs:
+  php-lint-and-api-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo, pdo_mysql, mbstring, curl
+      - name: PHP Syntax Lint Across Backend
+        run: find backend -name "*.php" -print0 | xargs -0 -n1 php -l
+      - name: Run Live API & Sync Tests (when staging URL secret is configured)
+        if: ${{ secrets.ROUTEMATE_STAGING_API_URL != '' }}
+        working-directory: testing
+        env:
+          API_BASE_URL: ${{ secrets.ROUTEMATE_STAGING_API_URL }}
+        run: |
+          npm ci
+          node backend/api-tests/run_api_tests.mjs
+      - name: Upload Backend Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: testing/backend/reports/

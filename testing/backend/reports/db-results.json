@@ -1,0 +1,52 @@
+{
+    "suite": "RouteMate Database Integrity Tests",
+    "executedAt": "2026-12-16T04:29:11+01:00",
+    "durationMs": 4.39,
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "results": [
+        {
+            "id": "DB-001",
+            "name": "Verify routemate_db tables count >= 40",
+            "status": "Passed",
+            "durationMs": 0.65,
+            "detail": "Tables present: 43"
+        },
+        {
+            "id": "DB-002",
+            "name": "Verify all user passwords are securely hashed (no plaintext)",
+            "status": "Passed",
+            "durationMs": 0.5,
+            "detail": "All 37 user records use secure password hashes"
+        },
+        {
+            "id": "DB-003",
+            "name": "Verify no self-connections in rider_connection_requests",
+            "status": "Passed",
+            "durationMs": 0.2,
+            "detail": "0 self-connection rows"
+        },
+        {
+            "id": "DB-004",
+            "name": "Verify no self-reviews in rider_reviews",
+            "status": "Passed",
+            "durationMs": 0.2,
+            "detail": "0 self-review rows"
+        },
+        {
+            "id": "DB-005",
+            "name": "Verify trip_rider_locations coordinates within valid WGS84 bounds and not (0,0)",
+            "status": "Passed",
+            "durationMs": 1.27,
+            "detail": "All 38 trip_rider_locations rows have valid WGS84 bounds"
+        },
+        {
+            "id": "DB-006",
+            "name": "Verify popular_destinations table has valid names and images",
+            "status": "Passed",
+            "durationMs": 0.38,
+            "detail": "137 popular_destinations verified"
+        }
+    ]
+}

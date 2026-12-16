@@ -1,0 +1,133 @@
+{
+  "suiteName": "RouteMate Backend API & Cross-Platform Sync Tests",
+  "executedAt": "2026-12-16T03:32:16.059Z",
+  "durationMs": 4342,
+  "total": 11,
+  "passed": 11,
+  "failed": 0,
+  "blocked": 0,
+  "passPercentage": 100,
+  "results": [
+    {
+      "id": "API-001",
+      "name": "GET /api/health returns healthy DB status",
+      "mappedIds": [
+        "WEB-001"
+      ],
+      "status": "Passed",
+      "durationMs": 67,
+      "detail": "Health endpoint 200 OK"
+    },
+    {
+      "id": "API-002",
+      "name": "POST /api/auth/register creates Rider A & Rider B with hashed passwords",
+      "mappedIds": [
+        "MOB-001",
+        "WEB-006"
+      ],
+      "status": "Passed",
+      "durationMs": 152,
+      "detail": "Created userA=206, userB=207"
+    },
+    {
+      "id": "API-003",
+      "name": "Duplicate email registration prevented",
+      "mappedIds": [
+        "MOB-004",
+        "WEB-007"
+      ],
+      "status": "Passed",
+      "durationMs": 80,
+      "detail": "Rejected cleanly with HTTP 409"
+    },
+    {
+      "id": "API-004",
+      "name": "Unverified email login blocked until OTP verified, then login succeeds",
+      "mappedIds": [
+        "MOB-009",
+        "SEC-021"
+      ],
+      "status": "Passed",
+      "durationMs": 342,
+      "detail": "OTP gate enforced (HTTP 403 when email_verified=0); both verified riders obtained JWT tokens"
+    },
+    {
+      "id": "API-005",
+      "name": "GET /api/auth/me & /api/auth/refresh work and exclude password_hash",
+      "mappedIds": [
+        "MOB-025",
+        "SEC-002"
+      ],
+      "status": "Passed",
+      "durationMs": 42,
+      "detail": "Token /me & /refresh verified; password_hash not exposed"
+    },
+    {
+      "id": "API-006",
+      "name": "POST /api/profile/photo & /api/profile save bike, CC, city, experience without dummy defaults",
+      "mappedIds": [
+        "MOB-041",
+        "WEB-021"
+      ],
+      "status": "Passed",
+      "durationMs": 91,
+      "detail": "Both photos & profiles saved (uploads/avatars/avatar_206_1797391932.png, uploads/avatars/avatar_207_1797391932.png)"
+    },
+    {
+      "id": "API-007",
+      "name": "GET /api/riders excludes logged-in user and GET /api/destinations returns real records",
+      "mappedIds": [
+        "MOB-135",
+        "WEB-031"
+      ],
+      "status": "Passed",
+      "durationMs": 84,
+      "detail": "Self-exclusion and destinations listing verified"
+    },
+    {
+      "id": "SYNC-001",
+      "name": "Cross-Platform Ride Request: Rider A sends -> Rider B incoming -> Rider B accepts -> Connected Partners sync",
+      "mappedIds": [
+        "MOB-111",
+        "WEB-046"
+      ],
+      "status": "Passed",
+      "durationMs": 147,
+      "detail": "Connection 113 synchronized for both riders"
+    },
+    {
+      "id": "SYNC-002",
+      "name": "Cross-Platform Team, Live GPS, Group Chat & Budget Splitter Sync",
+      "mappedIds": [
+        "MOB-091",
+        "MOB-141",
+        "WEB-076"
+      ],
+      "status": "Passed",
+      "durationMs": 2974,
+      "detail": "Team 119, live GPS, 2 chat messages, and ₹1000 expense split synced"
+    },
+    {
+      "id": "SYNC-003",
+      "name": "Cross-Platform Feedback, Sentiment & Distinct Reviewed vs Reviewer Profile Display",
+      "mappedIds": [
+        "MOB-225",
+        "WEB-131"
+      ],
+      "status": "Passed",
+      "durationMs": 102,
+      "detail": "Reviewed rider=QA Rider B nrnu1a9b, Reviewer=QA Rider A nrnu1a9b, Sentiment=positive"
+    },
+    {
+      "id": "API-008",
+      "name": "AI Intelligence 7-Module Endpoints Validate Inputs & Return Real Results",
+      "mappedIds": [
+        "MOB-181",
+        "WEB-146"
+      ],
+      "status": "Passed",
+      "durationMs": 134,
+      "detail": "Fuel Calculator, Compatibility, and Trip Cost Prediction returned HTTP 200"
+    }
+  ]
+}

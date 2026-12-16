@@ -1,0 +1,37 @@
+name: Website Testing
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Website/**'
+      - 'testing/website/**'
+      - '.github/workflows/website-testing.yml'
+  pull_request:
+    paths:
+      - 'Website/**'
+
+jobs:
+  website-build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Website dependencies and build
+        working-directory: Website
+        run: |
+          npm ci
+          npm run build
+      - name: Install testing dependencies & run Website checks
+        working-directory: testing
+        run: |
+          npm ci
+          node website/tests/run_website_tests.mjs
+      - name: Upload Website Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: website-test-reports
+          path: testing/website/reports/
